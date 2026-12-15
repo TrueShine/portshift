@@ -62,6 +62,7 @@ function tick() {
 
 function sync() {
   clearTimeout(timer);
+  timer = undefined;
   if (!ctx) return;
   sfxBus.gain.value = soundOn ? 0.6 : 0;
   musicBus.gain.value = musicOn ? 0.7 : 0;

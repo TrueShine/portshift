@@ -34,6 +34,7 @@ export function loadCargo(root, port, seed, finish) {
   let moves = 0;
   let clue = null;
   let drag = null;
+  let dropped = false;
   let cursor = null;
   let done = false;
   const usedColors = new Set();
@@ -232,6 +233,7 @@ export function loadCargo(root, port, seed, finish) {
   }
 
   root.addEventListener('pointerdown', e => {
+    if (e.isPrimary) dropped = false;
     const el = e.target.closest('[data-item],[data-box]');
     if (drag || !el || el.disabled || done || e.button !== 0 || !e.isPrimary) return;
     const id = Number(el.dataset.item ?? el.dataset.box);
@@ -275,12 +277,12 @@ export function loadCargo(root, port, seed, finish) {
     const {id, copy, el} = drag;
     cancelDrag();
     if (copy) {
+      dropped = true;
       const p = atPointer(e,id,true);
       if (p) place(p);
       else if (el.dataset.box && stock.contains(document.elementFromPoint(e.clientX, e.clientY))) take(id);
       else if (selectedSize(id).h > rows) toast('화물을 회전해 보세요.');
-    } else if (el.dataset.box) take(id);
-    else select(id);
+    }
   });
   root.addEventListener('pointercancel', cancelDrag);
   root.addEventListener('lostpointercapture', cancelDrag);
@@ -295,6 +297,8 @@ export function loadCargo(root, port, seed, finish) {
 
   root.addEventListener('click', e => {
     if (done || drag) return;
+    // A touch drag may generate a click on the cell under the old element.
+    if (dropped && e.detail !== 0) return;
     const btn = e.target.closest('button');
     if (!btn) return;
     if (btn.dataset.tool) return tool(btn.dataset.tool);
@@ -302,9 +306,8 @@ export function loadCargo(root, port, seed, finish) {
       const i = Number(btn.dataset.cell);
       place(target(i%cols + .5, Math.floor(i/cols) + .5, selected, false));
     }
-    // Keyboard/assistive activation does not create pointer events.
-    if (e.detail === 0 && btn.dataset.item) select(Number(btn.dataset.item));
-    if (e.detail === 0 && btn.dataset.box) take(Number(btn.dataset.box));
+    if (btn.dataset.item) select(Number(btn.dataset.item));
+    if (btn.dataset.box) take(Number(btn.dataset.box));
   });
 
   function key(e) {
