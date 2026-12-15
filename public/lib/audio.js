@@ -1,115 +1,210 @@
-// All sounds are synthesized locally. Frequencies are in hertz and times in seconds.
-const cues = {
-  click: [580], select: [392, 523], rotate: [466, 622], place: [196, 294],
-  remove: [349, 262], fail: [165, 139], drop: [233, 165, 110],
-  land: [98], perfect: [523, 659, 784], clear: [392, 494, 587, 784],
-  win: [392, 494, 587, 784, 988], star: [784, 1047], port: [294, 392, 494],
-};
+import { ensemble } from './music.js';
 
-const melodies = {
-  menu: [0, null, 7, 9, null, 4, 2, null],
-  pack: [4, null, 7, null, 2, 4, null, 0],
-  crane: [0, 2, null, 7, 4, null, 2, null],
-  result: [7, null, 9, 12, null, 7, 4, null],
-};
-const doc = globalThis.document;
-let ctx, sfxBus, musicBus, wave;
-let soundOn = true, musicOn = false, currentScene = 'menu';
-let timer, beat = 0;
+// All audio is local. The AudioContext is created on the first trusted input.
+let ctx, music, effects, noise, beat;
+let soundOn=true, musicOn=true, sceneName='menu';
+let timer, step=0, nextBeat=0;
+const doc=globalThis.document;
 
-function tone(bus, hz, start, duration, level, type = 'sine', endHz = hz) {
-  const oscillator = ctx.createOscillator();
-  const gain = ctx.createGain();
-  oscillator.type = type;
-  oscillator.frequency.setValueAtTime(hz, start);
-  oscillator.frequency.exponentialRampToValueAtTime(endHz, start + duration);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.009);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  oscillator.connect(gain).connect(bus);
-  oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-  oscillator.start(start);
-  oscillator.stop(start + duration + 0.01);
+function playNode(node, bus, t, duration, level, attack=.006, sustain=.20) {
+  const env=ctx.createGain();
+  env.gain.setValueAtTime(.0001,t);
+  env.gain.exponentialRampToValueAtTime(level,t+attack);
+  env.gain.exponentialRampToValueAtTime(level*.8,t+Math.max(attack,duration*sustain));
+  env.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  node.connect(env).connect(bus);
+  node.start(t);
+  node.stop(t+duration+.02);
+  node.onended=()=>{node.disconnect();env.disconnect();};
 }
 
-function softSurf(start) {
-  const source = ctx.createBufferSource();
-  const filter = ctx.createBiquadFilter();
-  const gain = ctx.createGain();
-  source.buffer = wave;
-  filter.type = 'lowpass';
-  filter.frequency.value = 680;
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(0.035, start + 0.55);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.5);
-  source.connect(filter).connect(gain).connect(musicBus);
-  source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
-  source.start(start);
+function tone(bus, frequency, t, length, level, end=frequency, wave='sine', attack=.006, sustain=.2) {
+  const osc=ctx.createOscillator();
+  osc.type=wave;
+  osc.frequency.setValueAtTime(frequency,t);
+  osc.frequency.exponentialRampToValueAtTime(end,t+length*.82);
+  playNode(osc,bus,t,length,level,attack,sustain);
 }
 
-function tick() {
-  timer = undefined;
-  if (!musicOn || doc?.hidden || ctx?.state !== 'running') return;
-  const t = ctx.currentTime + 0.025;
-  const root = [196, 146.83, 164.81, 174.61][Math.floor(beat / 8) % 4];
-  const step = melodies[currentScene][beat % 8];
-  if (step !== null) tone(musicBus, root * 2 * 2 ** (step / 12), t, 0.55, 0.045, 'triangle');
-  if (beat % 4 === 0) tone(musicBus, root / 2, t, 1.1, 0.06);
-  if (beat % 16 === 0) softSurf(t);
-  beat++;
-  timer = setTimeout(tick, currentScene === 'crane' ? 430 : 510);
+function hiss(bus, hz, t, length, level, type='bandpass', sustain=.08) {
+  const source=ctx.createBufferSource();
+  const filter=ctx.createBiquadFilter();
+  source.buffer=noise;
+  source.loop=true;
+  filter.type=type;
+  filter.frequency.value=hz;
+  filter.Q.value=.78;
+  filter.connect(bus);
+  playNode(source,filter,t,length,level,.003,sustain);
+}
+
+function percussion(voice,t,level) {
+  if (voice==='kick') {
+    tone(music,155,t,.29,level,43);
+    tone(music,1100,t,.045,level*.18,120);
+  } else if (voice==='rim') {
+    hiss(music,2250,t,.14,level*1.2);
+    tone(music,395,t,.105,level,230,'triangle');
+    tone(music,782,t,.075,level*.32,535);
+  } else hiss(music,6900,t,.076,level,'highpass');
+}
+
+function lock(t,level) {
+  tone(effects,139,t,.35,.42*level,44);
+  hiss(effects,360,t,.28,.5*level,'lowpass');
+  hiss(effects,2040,t,.14,.27*level);
+  [257,393,631,1282].forEach((f,i)=>tone(effects,f,t+.004,.39-i*.047,.092*level/(1+i*.48),f*.96));
+  tone(effects,630,t+.074,.115,.079*level,411,'triangle');
+  hiss(effects,1300,t+.075,.12,.14*level);
+}
+
+function winch(t, duration) {
+  for (const [frequency,level] of [[92,.054],[185,.029],[370,.013]]) {
+    const osc=ctx.createOscillator();
+    osc.type='triangle';
+    osc.frequency.setValueAtTime(frequency,t);
+    osc.frequency.exponentialRampToValueAtTime(frequency*1.6,t+duration*.3);
+    osc.frequency.exponentialRampToValueAtTime(frequency*.8,t+duration);
+    playNode(osc,effects,t,duration,level,.045,.78);
+  }
+  hiss(effects,850,t,duration,.09,'bandpass',.72);
+  for(let i=0;i<duration*.82;i+=.085) hiss(effects,2950,t+i,.04,.039);
+}
+
+function chime(pitches,t,spacing,level) {
+  pitches.forEach((pitch,i)=>{
+    const time=t+i*spacing;
+    const f=440*2**((pitch-69)/12);
+    tone(effects,f,time,.38,level);
+    tone(effects,f*2.01,time,.14,level*.22);
+  });
+}
+
+function play(cue) {
+  if(!ctx || !soundOn || doc?.hidden) return;
+  const t=ctx.currentTime+.005;
+  switch(cue) {
+    case 'click':
+      tone(effects,730,t,.069,.115,390,'triangle');
+      hiss(effects,3100,t,.057,.12);
+      break;
+    case 'select':
+      chime([69,76],t,.046,.115);
+      break;
+    case 'rotate':
+      [0,.045,.087].forEach((d,i)=>{
+        tone(effects,420+i*120,t+d,.082,.102,250+i*100,'triangle');
+        hiss(effects,2400,t+d,.055,.106);
+      });
+      break;
+    case 'place':
+      tone(effects,185,t,.235,.31,74);
+      tone(effects,425,t+.012,.14,.128,163,'triangle');
+      hiss(effects,870,t,.14,.22,'lowpass');
+      hiss(effects,2800,t+.04,.069,.12);
+      break;
+    case 'remove':
+      tone(effects,245,t,.164,.15,520,'triangle');
+      hiss(effects,1200,t,.117,.089);
+      break;
+    case 'port':
+      [174.61,261.63,349.23].forEach((f,i)=>tone(effects,f*.982,t,.69,.085-i*.021,f,'triangle',.084,.41));
+      hiss(effects,730,t,.95,.05,'lowpass',.57);
+      break;
+    case 'drop': winch(t,.46); break;
+    case 'transfer':
+      winch(t,.47);
+      lock(t+.48,.42);
+      winch(t+.52,.89);
+      break;
+    case 'land': lock(t,1); break;
+    case 'perfect':
+      lock(t,.89);
+      chime([76,79,84],t+.056,.07,.142);
+      break;
+    case 'fail':
+      tone(effects,254,t,.27,.134,184,'triangle');
+      tone(effects,174,t+.095,.39,.141,108,'triangle');
+      break;
+    case 'clear':
+      chime([60,64,67,72,76],t,.08,.15);
+      break;
+    case 'win':
+      chime([67,72,76,79,76,79,84],t,.092,.15);
+      chime([60,64,67],t+.55,.025,.093);
+      hiss(effects,6600,t+.56,.52,.072,'highpass');
+      break;
+  }
+}
+
+function schedule() {
+  clearTimeout(timer);
+  timer=undefined;
+  if(!ctx || ctx.state!=='running' || doc?.hidden || !musicOn) return;
+  const time=ctx.currentTime;
+  if(nextBeat<time) nextBeat=time+.025;
+  while(nextBeat<time+.19) {
+    nextBeat+=beat(sceneName,step,nextBeat);
+    step=(step+1)%128;
+  }
+  timer=setTimeout(schedule,65);
 }
 
 function sync() {
-  clearTimeout(timer);
-  timer = undefined;
-  if (!ctx) return;
-  sfxBus.gain.value = soundOn ? 0.6 : 0;
-  musicBus.gain.value = musicOn ? 0.7 : 0;
-  if (doc?.hidden || (!musicOn && !soundOn)) {
-    ctx.suspend().catch(() => {});
-  } else if (ctx.state === 'running') {
-    tick();
-  } else {
-    ctx.resume().catch(() => {});
-  }
+  if(!ctx) return;
+  const t=ctx.currentTime;
+  music.gain.setTargetAtTime(musicOn ? .69 : 0,t,.022);
+  effects.gain.setTargetAtTime(soundOn ? .9 : 0,t,.01);
+  if(doc?.hidden || (!musicOn && !soundOn)) {
+    clearTimeout(timer);
+    timer=undefined;
+    ctx.suspend().catch(()=>{});
+  } else if(ctx.state==='running') schedule();
+  else ctx.resume().then(schedule).catch(()=>{});
 }
 
 function unlock() {
   if (doc?.hidden) return;
-  if (!ctx) {
-    const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Audio) return;
-    try {
-      ctx = new Audio();
-      sfxBus = ctx.createGain();
-      musicBus = ctx.createGain();
-      sfxBus.connect(ctx.destination);
-      musicBus.connect(ctx.destination);
-      wave = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 1.5), ctx.sampleRate);
-      const data = wave.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      ctx.onstatechange = () => {
-        if (ctx.state === 'running' && timer === undefined) tick();
-      };
-      doc?.addEventListener('visibilitychange', sync);
-      sync();
-    } catch { ctx = undefined; }
-  } else if (ctx.state !== 'running') sync();
+  if (ctx) {
+    if(ctx.state!=='running' && (soundOn || musicOn)) sync();
+    return;
+  }
+  const Audio=globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!Audio) return;
+  try {
+    ctx = new Audio();
+    const master=ctx.createDynamicsCompressor();
+    master.threshold.value=-12;
+    master.ratio.value=4;
+    master.knee.value=10;
+    master.attack.value=.003;
+    master.release.value=.15;
+    master.connect(ctx.destination);
+    effects=ctx.createGain(); music=ctx.createGain();
+    music.gain.value=0;
+    effects.gain.value=0;
+    effects.connect(master); music.connect(master);
+    noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);
+    const data=noise.getChannelData(0);
+    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+    beat=ensemble(ctx,music,percussion);
+    ctx.onstatechange=()=>{ if (ctx.state==='running' && timer===undefined) schedule(); };
+    doc?.addEventListener('visibilitychange',sync);
+    sync();
+  } catch {
+    ctx?.close().catch(()=>{});
+    ctx=undefined;
+  }
 }
 
 export const audio = {
-  unlock,
-  setSound(value) { soundOn = Boolean(value); sync(); },
-  setMusic(value) { musicOn = Boolean(value); sync(); },
-  scene(name) { if (Object.hasOwn(melodies, name)) currentScene = name; },
-  play(name) {
-    if (!ctx || !soundOn || doc?.hidden || !Object.hasOwn(cues, name)) return;
-    const percussive = ['place', 'land', 'click', 'drop'].includes(name);
-    const spacing = percussive ? 0.045 : 0.085;
-    cues[name].forEach((hz, i) => {
-      tone(sfxBus, hz, ctx.currentTime + i * spacing, percussive ? 0.11 : 0.19,
-        name === 'land' ? 0.23 : 0.12, 'triangle', percussive ? hz * 0.58 : hz);
-    });
+  unlock, play,
+  setSound(enabled) { soundOn=!!enabled; sync(); },
+  setMusic(enabled) { musicOn=!!enabled; sync(); },
+  scene(name) {
+    if(sceneName===name) return;
+    sceneName=name;
+    step=0;
+    if (ctx && musicOn) schedule();
   },
 };

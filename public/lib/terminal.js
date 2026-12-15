@@ -108,7 +108,7 @@ export function sortYard(root,port,seed,finish) {
       route = {from:selected,to:i, elapsed:0};
       clue=null;
       hovered=null;
-      audio.play('drop');
+      audio.play(reduced || !engine ? 'drop' : 'transfer');
       stats();
     } else if (!stack.length) {
       toast('먼저 옮길 컨테이너를 누르세요.');

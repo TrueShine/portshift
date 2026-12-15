@@ -9,12 +9,12 @@ const app = document.getElementById('app');
 const harbor = document.querySelector('#harbor');
 const modal = document.querySelector('dialog');
 const storageKey = 'portshift-progress-v1';
-const save = { port: 'pus', sound: true, music: false, records: {} };
+const save = { port: 'pus', sound: true, music: true, records: {} };
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
   if (ports.some(p => p.id === saved.port)) save.port = saved.port;
   save.sound = saved.sound !== false;
-  save.music = saved.music === true;
+  save.music = saved.music !== false;
   for (const [id, record] of Object.entries(saved.records || {})) {
     if (Number.isInteger(record?.score) && record.score > 0 && record.score <= 1000 &&
         Number.isInteger(record.seconds) && record.seconds >= 0) save.records[id] = record;
@@ -33,6 +33,7 @@ let recordMode = 'shift';
 let lastFrame;
 let seedCounter = 0;
 let backgroundId = '';
+let interacted = false;
 
 function persist() {
   try { localStorage.setItem(storageKey, JSON.stringify(save)); }
@@ -84,7 +85,7 @@ function resetScreen(name) {
   stage = name;
   document.body.dataset.scene = name;
   app.innerHTML = '';
-  audio.scene(name === 'yard' ? 'crane' : name);
+  audio.scene(name);
   app.focus({preventScroll:true});
   lastFrame = undefined;
 }
@@ -97,6 +98,7 @@ function menu() {
     <nav class="utility" aria-label="게임 메뉴">
       ${round('records','나의 기록','trophy')}
       ${round('help','게임 방법')}
+      ${round('quick-music','배경 음악 재생','music')}
       ${round('settings','설정')}
     </nav>
     <div class="home">
@@ -119,6 +121,16 @@ function menu() {
     </section>
     <div class="sparkle" aria-hidden="true">${Array.from({length:16}, (_,i) =>
       `<i style="left:${32 + (i * 37 % 15)}%;top:${69 + (i * 23 % 17)}%;animation-delay:-${i * 0.61}s"></i>`).join('')}</div>`;
+  updateMusicButton();
+}
+
+function updateMusicButton() {
+  const btn = app.querySelector('[data-act=quick-music]');
+  if (!(btn instanceof HTMLButtonElement)) return;
+  const playing = save.music && interacted;
+  btn.title = playing ? '배경 음악 끄기' : '배경 음악 재생';
+  btn.setAttribute('aria-label',btn.title);
+  btn.setAttribute('aria-pressed',String(playing));
 }
 
 function dialog(kind, title, content, cls = '') {
@@ -323,6 +335,9 @@ const actions = {
   },
   sound: () => toggleSetting('sound'),
   music: () => toggleSetting('music'),
+  'quick-music'() {
+    if (interacted || !save.music) toggleSetting('music');
+  },
   full: async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -344,13 +359,19 @@ function toggleSetting(name) {
   if (name === 'sound') audio.setSound(save.sound);
   else audio.setMusic(save.music);
   persist();
-  modal.querySelector('[data-act=' + name + ']').setAttribute('aria-checked', String(save[name]));
+  modal.querySelector('[data-act=' + name + ']')?.setAttribute('aria-checked', String(save[name]));
 }
 
 document.addEventListener('fullscreenchange', () => {
   modal.querySelector('[data-act=full]')?.setAttribute('aria-checked', String(!!document.fullscreenElement));
 });
-document.addEventListener('pointerdown', () => audio.unlock(), {capture:true});
+document.addEventListener('pointerdown', event => {
+  audio.unlock();
+  if (event.target instanceof Element && !event.target.closest('[data-act=quick-music]')) {
+    interacted=true;
+    updateMusicButton();
+  }
+}, {capture:true});
 document.addEventListener('click', e => {
   if (!(e.target instanceof Element)) return;
   const btn = e.target.closest('button[data-act]');
@@ -360,6 +381,8 @@ document.addEventListener('click', e => {
   if (actions[act]) {
     if (!act.includes('port') && act !== 'choose') audio.play('click');
     actions[act](btn);
+    interacted = true;
+    updateMusicButton();
   }
 });
 
@@ -373,6 +396,10 @@ modal.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.altKey || modal.open || e.isComposing) return;
   audio.unlock();
+  if (e.key !== 'Enter' && e.code !== 'Space') {
+    interacted = true;
+    updateMusicButton();
+  }
   if (stage === 'menu' && ['ArrowLeft','ArrowRight'].includes(e.key)) {
     adjacent(e.key === 'ArrowLeft' ? -1 : 1);
     e.preventDefault();

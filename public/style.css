@@ -269,3 +269,9 @@ h3 { font-size:22px; }
 @media (max-width:350px) {
   #port-picker > .icon { display:none; }
 }
+[data-act=quick-music] { position:relative; }
+[data-act=quick-music][aria-pressed=true] { color:#ffda50; }
+[data-act=quick-music][aria-pressed=false]::after {
+  content:''; position:absolute; width:0; height:0; bottom:20%; right:18%;
+  border-left:6px solid #ffce3a; border-block:4px solid transparent;
+}
