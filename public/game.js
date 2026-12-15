@@ -9,20 +9,28 @@ const app = document.getElementById('app');
 const harbor = document.querySelector('#harbor');
 const modal = document.querySelector('dialog');
 const storageKey = 'portshift-progress-v1';
-const save = { port: 'pus', sound: true, music: true, records: {} };
+const save = { port: 'pus', sound: true, music: true, volume: {sound:75, music:75}, records: {} };
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
   if (ports.some(p => p.id === saved.port)) save.port = saved.port;
   save.sound = saved.sound !== false;
   save.music = saved.music !== false;
+  for (const channel of ['sound', 'music']) {
+    const level = saved.volume?.[channel];
+    if (Number.isInteger(level) && level > 0 && level <= 100) save.volume[channel] = level;
+  }
   for (const [id, record] of Object.entries(saved.records || {})) {
     if (Number.isInteger(record?.score) && record.score > 0 && record.score <= 1000 &&
         Number.isInteger(record.seconds) && record.seconds >= 0) save.records[id] = record;
   }
 } catch { /* Private browsing still supports play in memory. */ }
 
-audio.setSound(save.sound);
-audio.setMusic(save.music);
+function volume(channel) {
+  return save[channel] ? save.volume[channel] : 0;
+}
+
+audio.setVolume('sound', volume('sound'));
+audio.setVolume('music', volume('music'));
 let port = ports.find(p => p.id === save.port);
 let stage;
 let mission;
@@ -170,11 +178,18 @@ function selectPort() {
 function settings() {
   returnOverlay = overlay === 'pause';
   const toggle = (act, glyph, text, on) => `<button class="option" data-act="${act}" role="switch" aria-checked="${on}">${icon(glyph)}${text}<span class="toggle"></span></button>`;
+  const mixer = (channel, label) => `<div class="mixer">
+    ${toggle(channel, channel, label, save[channel])}
+    <div class="volume">
+      <input type="range" data-volume="${channel}" min="0" max="100" step="5" value="${volume(channel)}" aria-label="${label} 음량">
+      <span aria-hidden="true">${volume(channel)}%</span>
+    </div>
+  </div>`;
   dialog('settings', '설정', `<div class="settings">
-    ${toggle('sound', 'sound', '효과음', save.sound)}
-    ${toggle('music', 'music', '배경 음악', save.music)}
+    ${mixer('sound', '효과음')}
+    ${mixer('music', '배경 음악')}
     ${document.fullscreenEnabled ? toggle('full', 'fullscreen', '전체 화면', !!document.fullscreenElement) : ''}
-    </div><p class="note">선택한 항구와 기록은 이 브라우저에 저장돼요.</p>`);
+    </div><p class="note">설정과 기록은 이 브라우저에 저장돼요.</p>`, 'settings-dialog');
 }
 
 function records() {
@@ -354,13 +369,37 @@ const actions = {
   'play-more': () => start(mission.mode),
 };
 
-function toggleSetting(name) {
-  save[name] = !save[name];
-  if (name === 'sound') audio.setSound(save.sound);
-  else audio.setMusic(save.music);
-  persist();
-  modal.querySelector('[data-act=' + name + ']')?.setAttribute('aria-checked', String(save[name]));
+function setVolume(channel, level) {
+  save[channel] = level > 0;
+  if (level > 0) save.volume[channel] = level;
+  audio.setVolume(channel, level);
+  modal.querySelector('[data-act=' + channel + ']')?.setAttribute('aria-checked', String(save[channel]));
+  const slider = modal.querySelector('[data-volume=' + channel + ']');
+  if (slider instanceof HTMLInputElement) {
+    slider.value = String(level);
+    slider.nextElementSibling.textContent = level + '%';
+  }
+  updateMusicButton();
 }
+
+function toggleSetting(channel) {
+  setVolume(channel, save[channel] ? 0 : save.volume[channel]);
+  if (channel === 'sound' && save.sound) audio.play('click');
+  persist();
+}
+
+modal.addEventListener('input', event => {
+  const slider = event.target;
+  if (slider instanceof HTMLInputElement && slider.dataset.volume) {
+    setVolume(slider.dataset.volume, slider.valueAsNumber);
+  }
+});
+modal.addEventListener('change', event => {
+  const slider = event.target;
+  if (!(slider instanceof HTMLInputElement) || !slider.dataset.volume) return;
+  if (slider.dataset.volume === 'sound') audio.play('place');
+  persist();
+});
 
 document.addEventListener('fullscreenchange', () => {
   modal.querySelector('[data-act=full]')?.setAttribute('aria-checked', String(!!document.fullscreenElement));

@@ -2,7 +2,7 @@ import { ensemble } from './music.js';
 
 // All audio is local. The AudioContext is created on the first trusted input.
 let ctx, music, effects, noise, beat;
-let soundOn=true, musicOn=true, sceneName='menu';
+let soundLevel=0, musicLevel=0, sceneName='menu';
 let timer, step=0, nextBeat=0;
 const doc=globalThis.document;
 
@@ -81,7 +81,7 @@ function chime(pitches,t,spacing,level) {
 }
 
 function play(cue) {
-  if(!ctx || !soundOn || doc?.hidden) return;
+  if(!ctx || !soundLevel || doc?.hidden) return;
   const t=ctx.currentTime+.005;
   switch(cue) {
     case 'click':
@@ -140,7 +140,7 @@ function play(cue) {
 function schedule() {
   clearTimeout(timer);
   timer=undefined;
-  if(!ctx || ctx.state!=='running' || doc?.hidden || !musicOn) return;
+  if(!ctx || ctx.state!=='running' || doc?.hidden || !musicLevel) return;
   const time=ctx.currentTime;
   if(nextBeat<time) nextBeat=time+.025;
   while(nextBeat<time+.19) {
@@ -153,9 +153,9 @@ function schedule() {
 function sync() {
   if(!ctx) return;
   const t=ctx.currentTime;
-  music.gain.setTargetAtTime(musicOn ? .69 : 0,t,.022);
-  effects.gain.setTargetAtTime(soundOn ? .9 : 0,t,.01);
-  if(doc?.hidden || (!musicOn && !soundOn)) {
+  music.gain.setTargetAtTime(musicLevel,t,.022);
+  effects.gain.setTargetAtTime(soundLevel,t,.01);
+  if(doc?.hidden || (!musicLevel && !soundLevel)) {
     clearTimeout(timer);
     timer=undefined;
     ctx.suspend().catch(()=>{});
@@ -166,7 +166,7 @@ function sync() {
 function unlock() {
   if (doc?.hidden) return;
   if (ctx) {
-    if(ctx.state!=='running' && (soundOn || musicOn)) sync();
+    if(ctx.state!=='running' && (soundLevel || musicLevel)) sync();
     return;
   }
   const Audio=globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -199,12 +199,16 @@ function unlock() {
 
 export const audio = {
   unlock, play,
-  setSound(enabled) { soundOn=!!enabled; sync(); },
-  setMusic(enabled) { musicOn=!!enabled; sync(); },
+  setVolume(channel, percent) {
+    const gain = percent / 100;
+    if (channel === 'music') musicLevel = gain * .92;
+    else if (channel === 'sound') soundLevel = gain * 1.2;
+    sync();
+  },
   scene(name) {
     if(sceneName===name) return;
     sceneName=name;
     step=0;
-    if (ctx && musicOn) schedule();
+    if (ctx && musicLevel) schedule();
   },
 };

@@ -101,6 +101,14 @@ h3 { font-size:22px; }
 .note { margin:18px auto 2px; text-align:center; font-size:14px; }
 .option { display:flex; gap:14px; width:100%; align-items:center; padding:19px 4px; font-weight:700; font-size:18px; border-bottom:1px solid #b6deff28; }
 .option .icon,.how .icon { color:var(--yellow); }
+.mixer { padding-bottom:9px; border-bottom:1px solid #b6deff28; }
+.mixer .option { border:0; padding:10px 4px 0; }
+.volume { min-width:0; padding:0 4px; display:flex; align-items:center; gap:14px; }
+.volume input { margin:0; flex:1; min-width:0; height:38px; cursor:pointer; accent-color:var(--yellow); }
+.volume span { width:44px; text-align:right; color:#ffe181; font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; }
+.option[aria-checked=false] + .volume { opacity:.7; }
+.option[aria-checked=false] + .volume input { accent-color:var(--light); }
+.option[aria-checked=false] + .volume span { color:var(--light); }
 .toggle { width:51px; height:28px; padding:4px; border-radius:28px; background:#516b85; margin-left:auto; transition:background .22s; }
 .toggle::before { content:''; display:block; width:20px; height:20px; background:#fff; border-radius:50%; transition:transform .2s var(--curve); box-shadow:0 2px 4px #02173644; }
 [aria-checked=true] .toggle { background:#0fbc94; }
@@ -217,6 +225,11 @@ h3 { font-size:22px; }
   .subtle { font-size:14px; }
 }
 @media (max-height:590px) and (min-aspect-ratio: 9/10) {
+  .settings-dialog { padding:14px 20px; width:min(520px,94vw); }
+  .settings-dialog .modal-head { margin-bottom:6px; }
+  .settings-dialog .option { padding:9px 4px; font-size:16px; gap:9px; white-space:nowrap; }
+  .settings-dialog .note { font-size:13px; margin-top:10px; }
+  .mixer { display:grid; grid-template-columns:174px 1fr; align-items:center; gap:15px; padding:0; }
   .home { --home-w:min(39vw,60dvh); left:7vw; }
   .launch { margin-top:7cqw; }
   .start { min-height:38px; font-size:max(16px,7.4cqw); border-width:2px; }
@@ -231,6 +244,13 @@ h3 { font-size:22px; }
   #port-picker > .icon { font-size:16px; }
   .switch-label { font-size:11px; padding-left:10px; margin-left:3px; }
   .round { width:38px; font-size:16px; }
+}
+@media (max-height:590px) and (min-aspect-ratio: 9/10) and (max-width:450px) {
+  .settings-dialog { padding:12px; }
+  .settings-dialog .option { font-size:14px; }
+  .mixer { grid-template-columns:145px 1fr; gap:8px; }
+  .volume { gap:4px; }
+  .volume span { width:35px; font-size:12px; }
 }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition:none !important; }
