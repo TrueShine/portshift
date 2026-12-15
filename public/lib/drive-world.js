@@ -1,7 +1,9 @@
 import { Shape, palette } from './models.js';
 import { scenery } from './drive-scenery.js';
 import { fleet, wheelOffsets, cargoOffset, joints } from './drive-fleet.js';
-import { bounds, roadsX, roadsZ } from './drive-map.js';
+import { bounds, roadsX, roadsZ, waterline } from './drive-map.js';
+import { rotation, transform, compose, tip } from './drive-pose.js';
+import { makeFx } from './drive-fx.js';
 
 const quarter=Math.PI/2;
 const routeGold=[3,2.81,2.18];
@@ -28,16 +30,16 @@ export const warehouses=[
 function roadMesh() {
   const g=new Shape();
   const {left,right,top,bottom}=bounds;
-  g.block((left+right)*.5,-3,0,right-left,2.975,bottom-top,0x647581);
-  g.tile((left+right)*.5,-.021,0,right-left,bottom-top,[-3,0,0]);
-  g.tile(0,-1.42,0,1800,1800,[-1,0,0]);
+  // One top surface avoids depth flicker when the camera tilts to follow a fall.
+  g.block((left+right)*.5,-3,0,right-left,2.979,bottom-top,[-3,0,0]);
+  g.tile(0,waterline,0,1800,1800,[-1,0,0]);
   for(const x of [left+.21,right-.21]) {
-    g.block(x,0,0,.45,.37,bottom-top,metal);
-    for(let z=top+1;z<bottom;z+=4)g.block(x,.015,z,.46,.375,2,yellow);
+    g.block(x,0,0,.45,.095,bottom-top,metal);
+    for(let z=top+1;z<bottom;z+=4)g.block(x,.005,z,.46,.10,2,yellow);
   }
   for(const z of [top+.21,bottom-.21]){
-    g.block((left+right)*.5,0,z,right-left,.37,.45,metal);
-    for(let x=left+1;x<right;x+=4)g.block(x,.015,z,2,.375,.46,yellow);
+    g.block((left+right)*.5,0,z,right-left,.095,.45,metal);
+    for(let x=left+1;x<right;x+=4)g.block(x,.005,z,2,.10,.46,yellow);
   }
   for(const vertical of [true,false]){
     const along=vertical ? roadsZ : roadsX;
@@ -181,12 +183,14 @@ function trussCord() {
 function populate(index) {
   const props=[],obstacles=[],boxes=[];
   const add=(kind,x,z,yaw=0,w=0,d=0,h=10,scale=unit,dye=unit)=>{
-    props.push({kind,x,z,yaw,scale,dye});
-    if(w) obstacles.push({x,z,w,d,h});
+    const collider=w?{kind,x,z,w,d,h}:null;
+    props.push({kind,x,z,yaw,scale,dye,collider});
+    if(collider) obstacles.push(collider);
   };
   const {left,right,top,bottom}=bounds;
-  for(const x of [left,right])obstacles.push({x,z:0,w:.96,d:434,h:.4});
-  for(const z of [top,bottom])obstacles.push({x:27,z,w:361,d:.96,h:.4});
+  // Keep both doors and pedestrians on land even when the cab overhangs the quay.
+  for(const x of [left-5,right+5])obstacles.push({x,z:0,w:10.7,d:454,h:.1,footOnly:true});
+  for(const z of [top-5,bottom+5])obstacles.push({x:27,z,w:380,d:10.7,h:.1,footOnly:true});
   for(const spot of berths) {
     add('gantry',spot.x,spot.z);
     for(const dx of [-10,10])for(const dz of [-7,7])obstacles.push({x:spot.x+dx,z:spot.z+dz,w:2.95,d:3.89,h:23});
@@ -198,8 +202,10 @@ function populate(index) {
   }
   function stack(x,z,r,count,n){
     const cross=r===quarter;
-    obstacles.push({x,z,w:cross?6.1:2.46,d:cross?2.46:6.1,h:count*2.55});
-    for(let i=0;i<count;i++)boxes.push({x,z,y:2.55*i,r,c:(n+3*i+index)%5});
+    const layers=[];
+    for(let i=0;i<count;i++)layers.push({x,z,y:2.55*i,r,c:(n+3*i+index)%5});
+    boxes.push(...layers);
+    obstacles.push({kind:'stack',x,z,w:cross?6.1:2.46,d:cross?2.46:6.1,h:count*2.55,layers});
   }
   function yard(x,z,n,w=7,d=4) {
     for(let col=0;col<w;col++)for(let row=0;row<d;row++){
@@ -215,7 +221,10 @@ function populate(index) {
   yard(-106,-44,18,7,4);yard(-69,-44,4,8,4);
   yard(-106,-5,3,8,3);yard(-67,-5,14,6,3);
   yard(-105,58,15);yard(-70,58,1,5,4);
-  yard(-107,98,6,6,4);yard(-69,98,7,7,4);
+  yard(-102.5,98,6,5,4);yard(-69,98,7,7,4);
+  // Staging lanes beside the yards leave space for a truck to work either side.
+  stack(-118,97,0,3,1);stack(-119,78,0,3,3);stack(-109,78,0,2,2);
+  stack(-22,58,0,3,4);stack(81,-106,0,2,3);stack(152,103,quarter,3,2);
   yard(-101,163,7,10,3);add('tower',-62,164,0,11,11,28);
   warehouse(32,-130,-quarter);office(-11,-146,quarter);
   yard(-4,-105,5,8,3);
@@ -236,6 +245,7 @@ function populate(index) {
   for(const x of roadsX)for(const z of [-160,-95,-54,1,39,110,181]) {
     add('lamp',x+11.6,z,Math.PI,.5,.5,8);
   }
+  add('lamp',-124.4,92.3,Math.PI,.5,.5,8);
   for(const z of roadsZ)for(const x of [-119,-55,-22,48,82,154]) {
     add('barrier',x,z+10,0,2.5,.58,.9);
   }
@@ -261,6 +271,7 @@ export function harborWorld(renderer,index,plan) {
   const {mesh,put}=renderer;
   const prop=scenery(mesh,index);
   const trucks=fleet(mesh);
+  const drawFx=makeFx(renderer);
   const ground=mesh(roadMesh().data,false);
   const city=mesh(skyline(index).data,false);
   const simple=palette.map(c=>mesh(lowDetailBox(c).data));
@@ -288,13 +299,18 @@ export function harborWorld(renderer,index,plan) {
   function drawTruck(state) {
     const {truck,spin,braking,loaded,contract,transfer}=state;
     const {x,z,yaw}=truck;
-    put(trucks.truck,x,0,z,yaw);
+    const sinking=state.water;
+    const base=sinking?.height??0;
+    const pose=sinking ? tip(sinking.dx,sinking.dz,sinking.angle,yaw) : rotation(yaw);
+    put(trucks.truck,x,base,z,pose);
     for(const offset of wheelOffsets){
-      const [a,b,c]=localOffset(truck,offset);
-      put(trucks.wheel,a,b,c,yaw+(offset[2]<0 ? truck.steer*.43 : 0),-spin);
+      const [a,b,c]=transform(pose,offset);
+      const wheel=rotation(offset[2]<0 ? truck.steer*.43 : 0,-spin);
+      put(trucks.wheel,x+a,base+b,z+c,compose(pose,wheel));
     }
-    if(braking)put(brake,x,0,z,yaw);
-    const [cx,cy,cz]=localOffset(truck,cargoOffset);
+    if(braking)put(brake,x,base,z,pose);
+    const [a,b,c]=transform(pose,cargoOffset);
+    const cx=x+a,cy=base+b,cz=z+c;
     if(transfer?.loading){
       const progress=transfer.elapsed/transfer.duration;
       const k=1-ease(progress);
@@ -313,7 +329,7 @@ export function harborWorld(renderer,index,plan) {
       put(trucks.cargo[contract.color],hx,height,hz,heading);
       put(hook,hx,height+2.55,hz,heading);
       put(wires,hx,height+3,hz,heading,0,[1,8.4-height,1]);
-    } else if(loaded)put(trucks.cargo[contract.color],cx,cy,cz,yaw);
+    } else if(loaded)put(trucks.cargo[contract.color],cx,cy,cz,pose);
   }
 
   return function render(state,eye,aim,fov,route) {
@@ -322,12 +338,26 @@ export function harborWorld(renderer,index,plan) {
     put(ground,0,0,0);
     put(city,0,0,0);
     put(prop.bridge,18,-1.42,-278);
-    put(prop.ship,-173,-1.4+Math.sin(now*.94)*.08,7,0);
+    put(prop.ship,-181,-1.4+Math.sin(now*.94)*.08,7,0);
     put(prop.ship,240,-1.4,7+Math.sin(now*.021)*150,Math.PI);
-    for(const p of plan.props)put(prop[p.kind],p.x,0,p.z,p.yaw,0,p.scale,p.dye);
+    for(const p of plan.props){
+      const pole=p.collider?.pole;
+      if(pole){
+        put(prop.stump,p.x,0,p.z);
+        put(pole.landed?prop.darkPole:prop.pole,p.x,.38,p.z,tip(pole.dx,pole.dz,pole.angle,p.yaw));
+      } else put(prop[p.kind],p.x,0,p.z,p.yaw,0,p.scale,p.dye);
+    }
     for(const b of plan.boxes) {
-      const near=(b.x-eye[0])**2+(b.z-eye[2])**2<(21+13*renderer.quality)**2;
-      put(near?trucks.cargo[b.c]:simple[b.c],b.x,b.y,b.z,b.r);
+      if(b.body?.hitbox.sunk)continue;
+      const {x,z}=b.body?.hitbox??b;
+      const near=(x-eye[0])**2+(z-eye[2])**2<(21+13*renderer.quality)**2;
+      const model=near?trucks.cargo[b.c]:simple[b.c];
+      if(!b.body)put(model,b.x,b.y,b.z,b.r);
+      else {
+        const {alongX,angle,cy}=b.body;
+        const pose=tip(alongX?1:0,alongX?0:1,angle,b.r);
+        put(model,x-1.275*pose[3],cy-1.275*pose[4],z-1.275*pose[5],pose);
+      }
     }
     for(const p of berths){
       if(p===contract.from && state.transfer?.loading)continue;
@@ -345,10 +375,11 @@ export function harborWorld(renderer,index,plan) {
     for(const car of traffic)put(trucks.traffic[car.kind],car.x,0,car.z,car.yaw,0,unit,car.dye);
     if(!driving)drawPlayer(person,phase,stride);
     drawTruck(state);
+    drawFx(state.fx);
     const goal=loaded?contract.to:contract.from;
     if(!state.transfer)put(rings[loaded?1:0],goal.x,.095,goal.z,now*.24);
     // Leave short, unambiguous arrows along the next stretch of road.
-    if(driving && !state.transfer && distance(truck,goal)>12){
+    if(driving && !state.transfer && !state.water && distance(truck,goal)>12){
       let length=0;
       for(let i=1;i<route.length && length<80;i++){
         const a=route[i-1],b=route[i],d=distance(a,b),yaw=Math.atan2(b.x-a.x,a.z-b.z);
@@ -359,6 +390,6 @@ export function harborWorld(renderer,index,plan) {
         length+=d;
       }
     }
-    renderer.draw(now);
+    renderer.draw(now,state.water,state.wake);
   };
 }

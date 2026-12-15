@@ -16,7 +16,7 @@ const codes=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS'
 function clipCamera(eye,aim,obstacles) {
   let arm=1;
   for(const b of obstacles) {
-    if(b.h<1)continue;
+    if(b.disabled || b.h<1)continue;
     let near=0,far=1;
     for(const i of [0,2,1]) {
       const mid=i===0?b.x:i===1?b.h/2:b.z;
@@ -46,7 +46,7 @@ export function freeDrive(root,port,record,saveRecord) {
   let engine,render,mapOpen=false,drag=null,stick=null;
   let yaw=.535,tilt=0,lastCamera=-10,high=false,lastDraw=-1;
   let previousAction='',lastHorn=-10,currentGoal=null,route=[],mapTime=-1;
-  let receiptUntil=0,suppressGas=false;
+  let receiptUntil=0,suppressGas=false,waterView=0;
   const sim=hauling(index,record,event);
   const s=sim.state;
   const {truck,person}=s;
@@ -84,6 +84,10 @@ export function freeDrive(root,port,record,saveRecord) {
     <div class="drive-receipt" role="status"></div>
     <div class="speed"><small>정차</small><b>0</b><span>km/h</span><i></i></div>
     <div class="drive-actions">
+      <div class="rescue-info" role="status" hidden>
+        <strong>트럭이 바다에 빠졌어요</strong>
+        <span></span><i></i>
+      </div>
       <button class="gold interact" data-go="action"><kbd>E</kbd><span></span></button>
       <div class="drive-hint"></div>
     </div>
@@ -108,6 +112,7 @@ export function freeDrive(root,port,record,saveRecord) {
   const board=get('.dispatch-board');
   const pin=get('.drive-pin'),receipt=get('.drive-receipt');
   const action=get('.interact'),hint=get('.drive-hint'),pad=get('.joystick');
+  const rescue=get('.rescue-info');
   const title=get('.job-title'),detail=get('.job-detail'),tag=get('.job-tag');
   const speed=get('.speed');
   let flatMap;
@@ -141,7 +146,18 @@ export function freeDrive(root,port,record,saveRecord) {
 
   function event(name,value) {
     if(name==='note')toast(value,2400);
-    else if(name==='paid'){
+    else if(name==='overboard'){
+      toast('');
+      const normal=Math.atan2(s.water.dx,-s.water.dz);
+      waterView=normal+(diff(yaw,normal)<0?-1.4:1.4);
+      receiptUntil=0;
+      stopInput();
+    } else if(name==='rescue'){
+      yaw=truck.yaw;tilt=0;lastCamera=-10;
+      mapTime=-1;
+      stopInput();
+      audio.play(name);
+    } else if(name==='paid'){
       saveRecord({...s.record});
       audio.play('cash');
       suppressGas=true;
@@ -149,10 +165,7 @@ export function freeDrive(root,port,record,saveRecord) {
         <strong>+${money(value.fare)}</strong><small>다음 상차지 · ${s.contract.from.label}</small>`;
       receiptUntil=s.now+3.8;
       receipt.classList.add('visible');
-    } else {
-      if(name==='bump' && s.loaded && s.bumps===1)toast('접촉으로 이번 무사고 보너스가 사라졌어요.');
-      audio.play(name);
-    }
+    } else audio.play(name);
   }
   function stopInput(){
     keys.clear();
@@ -174,7 +187,7 @@ export function freeDrive(root,port,record,saveRecord) {
     board.querySelector('.map-legend').hidden=s.loaded;
   }
   function toggleMap(next=!mapOpen) {
-    if(next && s.transfer)return;
+    if(next && (s.transfer || s.water))return;
     mapOpen=next;
     root.classList.toggle('map-open',mapOpen);
     if(mapOpen)offers();
@@ -185,6 +198,7 @@ export function freeDrive(root,port,record,saveRecord) {
     updateHud();
   }
   function act(id) {
+    if(s.water && id!=='recover' && id!=='action')return;
     if(id==='map' || id==='orders'){toggleMap();return;}
     if(mapOpen){toggleMap(false);return;}
     if(id==='camera'){
@@ -235,12 +249,12 @@ export function freeDrive(root,port,record,saveRecord) {
     } else if(codes.includes(e.code)){
       if(e.code==='Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))return;
       e.preventDefault();
-      if(!mapOpen)keys.add(e.code);
+      if(!mapOpen && !s.water && !e.repeat)keys.add(e.code);
     }
   }
   listen(viewport,'pointerdown',e=>{
     if(mapOpen){toggleMap(false);return;}
-    if(e.button!==0 || drag)return;
+    if(e.button!==0 || drag || s.water)return;
     viewport.setPointerCapture(e.pointerId);
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,tilt};
   });
@@ -258,6 +272,7 @@ export function freeDrive(root,port,record,saveRecord) {
   for(const button of root.querySelectorAll('[data-hold]')){
     listen(button,'pointerdown',e=>{
       e.preventDefault();
+      if(s.water)return;
       button.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId,button.dataset.hold);
       button.classList.add('held');
@@ -317,12 +332,21 @@ export function freeDrive(root,port,record,saveRecord) {
     root.classList.toggle('aboard',s.driving);
     root.classList.toggle('moving-box',!!s.transfer);
     root.classList.toggle('laden',s.loaded);
+    root.classList.toggle('overboard',!!s.water);
+    rescue.hidden=!s.water;
+    if(s.water){
+      const left=Math.max(0,s.water.duration-s.water.elapsed);
+      const status=Math.ceil(left)+'초 후 자동 복귀'+(s.loaded?' · 화물 유지':'');
+      const label=rescue.querySelector('span');
+      if(label.textContent!==status)label.textContent=status;
+      rescue.style.setProperty('--left',(left/s.water.duration*100)+'%');
+    }
     if(p!==previousAction || !hint.textContent) {
       previousAction=p;
       action.hidden=!p || !!s.transfer;
       action.querySelector('span').textContent=p;
       action.classList.toggle('secondary',p==='트럭에서 내리기');
-      hint.textContent=s.transfer ? '' : !s.driving ?
+      hint.textContent=s.transfer || s.water ? '' : !s.driving ?
         'WASD 이동　 Shift 달리기　 드래그로 시점 변경' :
         'WASD 운전　 Space 정지　 F 하차　 C 시점　 M 배차';
     }
@@ -350,7 +374,7 @@ export function freeDrive(root,port,record,saveRecord) {
   function marker() {
     const pt=sim.goal();
     const range=distance(s.driving?truck:person,pt);
-    const show=engine && !s.transfer && range>(s.driving ? 8.8 : 3.6);
+    const show=engine && !s.transfer && !s.water && range>(s.driving ? 8.8 : 3.6);
     pin.hidden=!show;
     if(!show)return;
     const p=engine.project(pt.x,s.driving?4.3:3.5,pt.z);
@@ -370,18 +394,39 @@ export function freeDrive(root,port,record,saveRecord) {
     if(!engine){marker();return;}
     const portrait=viewport.clientWidth<viewport.clientHeight*.89;
     const pos=s.driving?truck:person;
-    if(s.driving && !drag && s.now-lastCamera>1.6) {
+    if(s.driving && !s.water && !drag && s.now-lastCamera>1.6) {
       yaw+=diff(truck.yaw,yaw)*(1-Math.exp(-dt*(reduced?20:6)));
       tilt*=Math.exp(-dt*3);
     }
     const loading=s.transfer && !reduced ? Math.sin(Math.PI*s.transfer.elapsed/s.transfer.duration)**2 : 0;
-    const angle=yaw+loading*.81;
+    const water=s.water;
+    const plunge=water?clamp(water.elapsed*1.7,0,1):0;
+    const cut=plunge*plunge*(3-2*plunge);
+    const focus=s.focus;
+    const age=focus?s.now-focus.at:10;
+    const blend=!reduced && !drag && s.driving && !water && focus && age<2.9 && !loading && s.now-lastCamera>1.6
+      ? Math.min(1,age*1.65,(2.9-age)*1.24,Math.max(0,(15-distance(focus,pos))*.14)) : 0;
+    const response=blend*blend*(3-2*blend);
+    const swing=response?clamp(diff(focus.heading,yaw),-1.18,1.18)*response:0;
+    const angle=yaw+loading*.81+swing+(reduced?0:diff(waterView,yaw)*cut);
     const dx=Math.sin(angle),dz=-Math.cos(angle);
     const ahead=s.driving ? 2-3*loading : 1.19;
-    const height=s.driving ? (high?13:5.8)+loading*3.2 : high?6.8:3.05;
-    const dist=(s.driving ? (high?16:13.5) : 6.9)*(portrait?1.16:1);
+    const height=s.driving ? (high?13:5.8)+loading*3.2+response*2.8 : high?6.8:3.05;
+    const dist=(s.driving ? (high?16:13.5)+response*(portrait?5.2:1.1)-cut*2 : 6.9)*(portrait?1.16:1);
     const aim=[pos.x+dx*ahead,s.driving?(s.loaded?2.05:1.62)+loading*1.9:1.42,pos.z+dz*ahead];
-    const eye=clipCamera([pos.x-dx*dist,height+tilt,pos.z-dz*dist],aim,s.plan.obstacles);
+    if(response) {
+      aim[0]+=(focus.x-aim[0])*response*.52;
+      aim[1]+=response*1.19;
+      aim[2]+=(focus.z-aim[2])*response*.52;
+    }
+    if(water){
+      aim[0]-=dx*ahead*cut;
+      aim[1]+=(Math.max(-1.22,water.height+1.25)-aim[1])*cut;
+      aim[2]-=dz*ahead*cut;
+    }
+    const shake=reduced?0:s.shock;
+    const eye=clipCamera([pos.x-dx*dist+.23*shake*Math.sin(s.now*69),
+      (height+tilt)*(1-cut)+7.2*cut+.27*shake*Math.cos(s.now*58),pos.z-dz*dist],aim,s.plan.obstacles);
     render(s,eye,aim,portrait?1.23:1.045,route);
     marker();
   }
@@ -394,7 +439,7 @@ export function freeDrive(root,port,record,saveRecord) {
     engine?.budget(dt);
     const input=controls();
     sim.step(input,dt);
-    if(s.driving)audio.motor(truck.speed,input.throttle);
+    if(s.driving && !s.water)audio.motor(truck.speed,input.throttle);
     if(s.now-lastDraw>=1/65 || lastDraw<0 || dt===0) {
       updateHud();draw(dt);
       lastDraw=s.now;

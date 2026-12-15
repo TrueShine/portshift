@@ -1,6 +1,7 @@
 import {berths, warehouses, streetPlan} from './drive-world.js';
 import {canPark, exitCab, nearCab, newTruck, stepTruck, walk} from './drive-sim.js';
 import {roadsX,roadsZ,routeTo} from './drive-map.js';
+import {impacts} from './drive-impacts.js';
 
 const items=['냉동 수산물','자동차 부품','전자제품','의류','산업 기계','과일'];
 const length=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -61,7 +62,6 @@ function trafficStep(cars,truck,person,dt) {
     car.yaw+=Math.sign(angle)*Math.min(Math.abs(angle),dt*1.7);
     const delta=car.v*dt*(Math.abs(angle)>.17 ? .68 : 1);
     car.x+=Math.sin(car.yaw)*delta;car.z-=Math.cos(car.yaw)*delta;
-    car.w=2*Math.abs(c)+4.5*Math.abs(s);car.d=2*Math.abs(s)+4.5*Math.abs(c);
   }
 }
 
@@ -73,11 +73,13 @@ export function hauling(index,record,notify) {
   const obstacles=[...plan.obstacles,...traffic];
   const jobs=offers(index,record.runs);
   const state={truck,person,driving:false,loaded:false,transfer:null,jobs,contract:jobs[0],delivered:new Map(),
-    traffic,plan,points,spin:0,braking:false,now:0,phase:0,stride:0,record:{...record},bumps:0};
-  let bumpAt=-10,steps=0,assist=false,passThrough=false;
+    traffic,plan,points,spin:0,braking:false,now:0,phase:0,stride:0,record:{...record},bumps:0,
+    water:null,wake:null,fx:[],shock:0,focus:null};
+  const damage=impacts(state,obstacles,notify);
+  let steps=0,assist=false,passThrough=false;
   const destination=()=>state.loaded ? state.contract.to : state.contract.from;
   function selectJob(id) {
-    if(state.loaded || state.transfer || !state.jobs[id])return false;
+    if(state.water || state.loaded || state.transfer || !state.jobs[id])return false;
     state.contract=state.jobs[id];
     assist=passThrough=false;
     return true;
@@ -88,6 +90,7 @@ export function hauling(index,record,notify) {
   }
   const route=()=>state.driving ? routeTo(truck,destination()) : [person,goal()];
   function prompt() {
+    if(state.water)return '도로 복귀';
     if(state.transfer)return state.transfer.loading?'상차 중':'하차 중';
     if(!state.driving)return nearCab(person,truck)?'트럭 탑승':'';
     if(Math.abs(truck.speed)>1.6)return '';
@@ -95,6 +98,7 @@ export function hauling(index,record,notify) {
     return '트럭에서 내리기';
   }
   function interact(exit=false) {
+    if(state.water){if(!exit)recover();return;}
     if(state.transfer)return;
     if(!state.driving){
       if(!nearCab(person,truck)){notify('note','트럭 운전석 옆으로 이동하세요.');return;}
@@ -151,6 +155,16 @@ export function hauling(index,record,notify) {
       Object.assign(truck,newTruck(p.x,p.z,yaw));
       if(!state.driving)Object.assign(person,exitCab(truck,obstacles),{yaw});
       assist=passThrough=false;
+      state.braking=false;
+      state.shock=0;
+      state.focus=null;
+      if(state.water){
+        state.water=null;
+        state.fx.length=0;
+        notify('rescue');
+        notify('note',state.loaded?'화물을 구조했어요. 이번 배송은 기본 운송료만 받아요.':'트럭을 구조했어요. 다시 출발하세요.');
+        return;
+      }
       notify('note','가까운 도로로 복귀했어요.');
       return;
     }
@@ -160,6 +174,11 @@ export function hauling(index,record,notify) {
     if(dt<=0)return;
     state.now+=dt;
     trafficStep(traffic,truck,state.driving?null:person,dt);
+    damage.update(dt);
+    if(state.water){
+      if(state.water.elapsed>=state.water.duration)recover();
+      return;
+    }
     if(state.transfer) {
       state.transfer.elapsed+=dt;
       if(state.transfer.elapsed>=state.transfer.duration)finishTransfer();
@@ -203,13 +222,9 @@ export function hauling(index,record,notify) {
     const wasBraking=state.braking;
     state.braking=input.brake || assist || (truck.speed>0 && input.throttle<0);
     if(input.brake && !wasBraking && Math.abs(truck.speed)>3)notify('air');
-    const hit=stepTruck(truck,assist?{brake:true}:input,dt,obstacles,state.loaded);
+    stepTruck(truck,assist?{brake:true}:input,dt,obstacles,state.loaded,damage.contact);
     state.spin+=truck.speed*dt/.53;
-    if(hit>=2.6 && state.now-bumpAt>.85){
-      bumpAt=state.now;
-      if(state.loaded)state.bumps++;
-      notify('bump');
-    }
+    damage.overboard();
   }
 
   return {state,step,goal,route,prompt,interact,recover,selectJob};

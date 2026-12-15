@@ -223,3 +223,19 @@
   .drive.map-open .drive-map { width:min(74vw,calc(94dvh - 265px)); }
   .offers button { padding:6px 10px; }
 }
+
+/* Keep the splash visible and leave one clear action while the truck sinks. */
+.overboard .drive-map,.overboard .speed,.overboard .drive-tools,
+.overboard .drive-touch,.overboard .job { display:none; }
+.overboard .drive-actions { bottom:max(var(--edge-y),5dvh); gap:12px; }
+.rescue-info { position:relative; display:grid; gap:4px; text-align:center; white-space:nowrap;
+  background:var(--glass); border:var(--line); border-radius:16px; padding:12px 24px 15px; overflow:hidden; }
+.rescue-info strong { font:400 20px/1.25 var(--title); }
+.rescue-info span { font-weight:800; color:#b8eafa; font-size:14px; }
+.rescue-info i { position:absolute; height:4px; width:var(--left); background:#5ce8db; bottom:0; left:0; }
+@media(max-height:500px) {
+  .overboard .drive-actions { display:flex; gap:8px; bottom:var(--edge-y); }
+  .rescue-info { padding:7px 14px 9px; gap:1px; }
+  .rescue-info strong { font-size:15px; }
+  .rescue-info span { font-size:12px; }
+}

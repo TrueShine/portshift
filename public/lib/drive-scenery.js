@@ -138,10 +138,21 @@ function tree(){
   }
   return g;
 }
-function lamp(){
-  const g=new Shape();g.block(0,0,0,.55,.55,.55,steel);
-  g.pipe(0,.55,0,.12,6.8,0x81949a,7);beam(g,[0,7.15,0],[1.55,7.85,0],.13,steel);
-  g.block(1.6,7.73,0,.95,.20,.51,steel);g.block(1.68,7.68,0,.74,.07,.43,led);return g;
+function lamp(part='whole'){
+  const g=new Shape();
+  if(part==='whole'||part==='stump'){
+    g.block(0,0,0,.55,.38,.55,steel);
+    g.block(0,.32,0,.56,.055,.56,gold);
+    g.pipe(0,.38,0,.09,.15,0x263b51,7);
+    if(part==='stump')return g;
+  }
+  const h=part==='whole'?.38:0;
+  g.pipe(0,h,0,.13,6.77,0x82979f,8);
+  for(let i=0;i<3;i++)g.pipe(0,h+i*.26,0,.146,.12,gold,8);
+  beam(g,[0,h+6.77,0],[1.55,h+7.47,0],.15,steel);
+  g.block(1.6,h+7.35,0,.95,.2,.51,steel);
+  g.block(1.68,h+7.30,0,.74,.07,.43,part==='broken'?0x162735:led);
+  return g;
 }
 function barrier(){
   const g=new Shape();g.block(0,0,0,2.5,.27,.83,0x91a3a6);g.block(0,.27,0,2.45,.62,.56,gold);
@@ -165,5 +176,8 @@ function bridge(){
 }
 export function scenery(mesh,portIndex=0){
   const paint=paints[portIndex];
-  return Object.fromEntries(Object.entries({gantry:gantry(paint),ship:ship(portIndex),warehouse:warehouse(paint),depot:depot(paint),tower:tower(paint),tree:tree(),lamp:lamp(),barrier:barrier(),bridge:bridge()}).map(([key,shape])=>[key,mesh(shape.data)]));
+  const shapes={gantry:gantry(paint),ship:ship(portIndex),warehouse:warehouse(paint),depot:depot(paint),
+    tower:tower(paint),tree:tree(),lamp:lamp(),stump:lamp('stump'),pole:lamp('pole'),
+    darkPole:lamp('broken'),barrier:barrier(),bridge:bridge()};
+  return Object.fromEntries(Object.entries(shapes).map(([key,shape])=>[key,mesh(shape.data)]));
 }

@@ -7,19 +7,41 @@ export function newTruck(x,z,yaw=0) {
   return {x,z,yaw,speed:0,steer:0};
 }
 
-export function canPark(x,z,yaw,obstacles) {
-  const c=Math.cos(yaw), s=Math.sin(yaw), a=Math.abs(c), b=Math.abs(s);
-  for (const box of obstacles) {
-    const dx=x-box.x, dz=z-box.z, w=box.w*.5, d=box.d*.5;
-    // Separating axes for the world-aligned box and the truck's rotated footprint.
-    if (Math.abs(dx)>=w+a*halfWidth+b*halfLength || Math.abs(dz)>=d+b*halfWidth+a*halfLength) continue;
-    if (Math.abs(dx*c+dz*s)>=halfWidth+a*w+b*d || Math.abs(-dx*s+dz*c)>=halfLength+b*w+a*d) continue;
-    return false;
+// The shallowest separating axis gives the contact normal for two oriented rectangles.
+function contactAt(x,z,yaw,obstacles) {
+  const c=Math.cos(yaw), s=Math.sin(yaw);
+  const extentX=Math.abs(c)*halfWidth+Math.abs(s)*halfLength;
+  const extentZ=Math.abs(s)*halfWidth+Math.abs(c)*halfLength;
+  for(const box of obstacles) {
+    if(box.disabled || box.footOnly) continue;
+    const dx=box.x-x, dz=box.z-z, w=box.w*.5, d=box.d*.5;
+    const bx=box.yaw ? Math.cos(box.yaw) : 1, bz=box.yaw ? Math.sin(box.yaw) : 0;
+    if(Math.abs(dx)>=extentX+Math.abs(bx)*w+Math.abs(bz)*d ||
+       Math.abs(dz)>=extentZ+Math.abs(bz)*w+Math.abs(bx)*d) continue;
+    const right=c*bx+s*bz, rear=c*bz-s*bx;
+    const along=dx*bx+dz*bz, across=-dx*bz+dz*bx;
+    const lateral=dx*c+dz*s, longitudinal=-dx*s+dz*c;
+    const p=w+Math.abs(right)*halfWidth+Math.abs(rear)*halfLength-Math.abs(along);
+    const q=d+Math.abs(rear)*halfWidth+Math.abs(right)*halfLength-Math.abs(across);
+    const u=halfWidth+Math.abs(right)*w+Math.abs(rear)*d-Math.abs(lateral);
+    const v=halfLength+Math.abs(rear)*w+Math.abs(right)*d-Math.abs(longitudinal);
+    const depth=Math.min(p,q,u,v);
+    if(depth<=0) continue;
+    let nx,nz;
+    if(depth===p) {nx=bx*(along<0 ? -1 : 1);nz=bz*(along<0 ? -1 : 1);}
+    else if(depth===q) {nx=-bz*(across<0 ? -1 : 1);nz=bx*(across<0 ? -1 : 1);}
+    else if(depth===u) {nx=c*(lateral<0 ? -1 : 1);nz=s*(lateral<0 ? -1 : 1);}
+    else {nx=-s*(longitudinal<0 ? -1 : 1);nz=c*(longitudinal<0 ? -1 : 1);}
+    return {box,nx,nz};
   }
-  return true;
+  return null;
 }
 
-export function stepTruck(truck,input,dt,obstacles,loaded=false) {
+export function canPark(x,z,yaw,obstacles) {
+  return !contactAt(x,z,yaw,obstacles);
+}
+
+export function stepTruck(truck,input,dt,obstacles,loaded=false,onContact=null) {
   const gas=clamp(input.throttle||0,-1,1), turn=clamp(input.steer||0,-1,1);
   const duration=clamp(dt,0,.1), steps=Math.ceil(duration*100), h=duration/steps;
   let impact=0;
@@ -37,14 +59,26 @@ export function stepTruck(truck,input,dt,obstacles,loaded=false) {
     const angle=dist*truck.steer/(6.7+.029*v*v);
     const dx=dist*Math.sin(truck.yaw+angle*.5), dz=-dist*Math.cos(truck.yaw+angle*.5);
     const x=truck.x+dx, z=truck.z+dz, yaw=truck.yaw+angle;
-    if(canPark(x,z,yaw,obstacles)) {
+    let hit=contactAt(x,z,yaw,obstacles);
+    while(hit) {
+      const normalSpeed=Math.max(0,(dx*hit.nx+dz*hit.nz)/h);
+      impact=Math.max(impact,normalSpeed);
+      if(normalSpeed>0) onContact?.(hit.box,normalSpeed,hit.nx,hit.nz);
+      if(!hit.box.disabled) break;
+      truck.speed*=.77;
+      hit=contactAt(x,z,yaw,obstacles);
+    }
+    if(!hit) {
       truck.x=x; truck.z=z; truck.yaw=yaw;
     } else {
-      impact=Math.max(impact,Math.abs(truck.speed));
       // Keep the tangential component while brushing a wall. A head-on hit stops the truck.
+      const push=dx*hit.nx+dz*hit.nz;
+      const slideX=dx-push*hit.nx, slideZ=dz-push*hit.nz;
       if(canPark(x,z,truck.yaw,obstacles)) {truck.x=x;truck.z=z;}
-      else if(Math.abs(dx)>.3*Math.abs(dist) && canPark(x,truck.z,truck.yaw,obstacles)) truck.x=x;
-      else if(Math.abs(dz)>.3*Math.abs(dist) && canPark(truck.x,z,truck.yaw,obstacles)) truck.z=z;
+      else if(Math.hypot(slideX,slideZ)>.3*Math.abs(dist) &&
+              canPark(truck.x+slideX,truck.z+slideZ,truck.yaw,obstacles)) {
+        truck.x+=slideX; truck.z+=slideZ;
+      }
       else {truck.speed=0;break;}
       truck.speed*=Math.exp(-4*h);
     }
@@ -62,7 +96,13 @@ function walkable(x,z,obstacles,truck) {
     const dx=x-truck.x, dz=z-truck.z, c=Math.cos(truck.yaw), s=Math.sin(truck.yaw);
     if(circleHits(dx*c+dz*s,-dx*s+dz*c,halfWidth*2,halfLength*2)) return false;
   }
-  return !obstacles.some(box=>circleHits(x-box.x,z-box.z,box.w,box.d));
+  return !obstacles.some(box=>{
+    if(box.disabled) return false;
+    const dx=x-box.x, dz=z-box.z;
+    if(!box.yaw) return circleHits(dx,dz,box.w,box.d);
+    const c=Math.cos(box.yaw), s=Math.sin(box.yaw);
+    return circleHits(dx*c+dz*s,-dx*s+dz*c,box.w,box.d);
+  });
 }
 
 export function walk(person,dx,dz,dt,obstacles,truck) {

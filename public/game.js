@@ -226,7 +226,10 @@ function help() {
     dialog('help','자유 주행 방법',`<div class="how">${driveHelp}
       <section><div>${icon('pin')}</div><div><h3>항구 탐색</h3><p>미니맵을 누르면 전체 지도가 열립니다. 화면을 드래그해 주위를 둘러보세요. 길이 막히면 회전 화살표로 가까운 도로에 복귀하세요.</p>
       <small>M 지도 · C 시점 · H 경적 · R 도로 복귀 · Shift 달리기</small></div></section>
-      <p class="note">목표 구역에 도착하면 정차를 도와드려요. 상차 후 부딪히지 않고 배송하면 10,000원 보너스가 붙습니다.</p></div>
+      <section><div>${icon('anchor')}</div><div><h3>충돌과 구조</h3>
+      <p>세게 부딪히면 가로등이 꺾이고 컨테이너가 무너져요. 바다에 빠지면 약 4초 후 화물과 함께 복귀해요.</p>
+      <small>바로 복귀하려면 R이나 화면의 도로 복귀 버튼을 누르세요.</small></div></section>
+      <p class="note">목표 지점에서 자동으로 감속해요. 상차 후 큰 충돌이나 추락 없이 배송하면 10,000원을 더 받아요.</p></div>
       <button class="gold" data-act="close">확인</button>`,'help-dialog');
     return;
   }

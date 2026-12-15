@@ -1,3 +1,5 @@
+import { rotation } from './drive-pose.js';
+
 // Perspective renderer for the waterfront. Instance attributes are shared by
 // the shadow and color passes. Geometry is always in metres, with +Y up.
 const worldVertex = `#version 300 es
@@ -5,19 +7,14 @@ layout(location=0) in vec3 vertex;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;
 layout(location=3) in vec3 offset;
-layout(location=4) in vec4 spin;
-layout(location=5) in vec3 scale;
-layout(location=6) in vec3 dye;
+layout(location=4) in mat3 orientation;
+layout(location=7) in vec3 scale;
+layout(location=8) in vec3 dye;
 uniform mat4 vp, light;
 out vec3 world, paint, norm, shadowUV, tint;
-vec3 turn(vec3 v) {
-  vec2 yz=mat2(spin.z,spin.w,-spin.w,spin.z)*v.yz;
-  vec2 xz=mat2(spin.x,spin.y,-spin.y,spin.x)*vec2(v.x,yz.y);
-  return vec3(xz.x,yz.x,xz.y);
-}
 void main() {
-  world=turn(vertex*scale)+offset;
-  norm=turn(normal/scale);
+  world=orientation*(vertex*scale)+offset;
+  norm=orientation*(normal/scale);
   paint=color;
   tint=dye;
   shadowUV=(light*vec4(world,1.)).xyz*.5+.5;
@@ -42,6 +39,7 @@ const worldFragment = `#version 300 es
 precision highp float;
 uniform highp sampler2DShadow shadows;
 uniform vec3 eye, haze, sun, daylight;
+uniform vec4 wake;
 uniform float time;
 in vec3 world, paint, norm, shadowUV, tint;
 out vec4 result;
@@ -83,6 +81,17 @@ void main() {
     float depth=wave*.59+.35*noise(world.xz*.051);
     col=mix(vec3(.018,.32,.55),vec3(.085,.77,.83),depth)+foam*vec3(.72,.78,.72);
     col*=.74+.26*visibility;
+    if(wake.z>=0.) {
+      float t=wake.z;
+      float froth=noise(world.xz*3.5+time*.83);
+      float radius=length(world.xz-wake.xy)+(wave-.5)*.62;
+      float crest=radius-(1.28+sqrt(t)*(3.9+wake.w));
+      float ripples=.5+.5*cos(crest*5.6+froth*1.6);
+      float surge=(1.-smoothstep(.08,1.42,abs(crest+.82)))*ripples;
+      float churn=(1.-smoothstep(.25,2.7,t))*(1.-smoothstep(1.,4.2,radius));
+      float bubbles=smoothstep(.22,.73,froth*.64+wave*.36);
+      col=mix(col,vec3(.85,.99,1.),min(1.,(surge+churn)*bubbles*1.55)*(1.-smoothstep(.8,3.28,t)));
+    }
   } else if(paint.r>1.) {
     col=(paint-vec3(2.))*tint;
   } else {
@@ -172,7 +181,7 @@ export function driveRenderer(canvas,index) {
     gl.linkProgram(obj);
     if(!gl.getProgramParameter(obj,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(obj));
     programs.push(obj);
-    const names=['vp','light','time','eye','haze','sun','daylight','zenith','front','right','up'];
+    const names=['vp','light','time','eye','haze','sun','daylight','zenith','front','right','up','wake'];
     return Object.assign({obj},Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(obj,n)])));
   }
   const sky=program(skyVertex,skyFragment);
@@ -211,9 +220,9 @@ export function driveRenderer(canvas,index) {
     gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,size,size,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
   }
 
-  // Position, yaw/pitch sines & cosines, scale and color. One instanced call
+  // Position, rotation matrix, scale and color. One instanced call
   // per type of prop keeps hundreds of containers and trees inexpensive.
-  const stride=13;
+  const stride=18;
   function buffer() {
     const b=gl.createBuffer();buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);return b;
   }
@@ -226,9 +235,9 @@ export function driveRenderer(canvas,index) {
       gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12);
     }
     const instances=buffer();
-    for(const [loc,len,start] of [[3,3,0],[4,4,3],[5,3,7],[6,3,10]]) {
+    for(let loc=3;loc<=8;loc++) {
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc,len,gl.FLOAT,false,stride*4,start*4);
+      gl.vertexAttribPointer(loc,3,gl.FLOAT,false,stride*4,(loc-3)*12);
       gl.vertexAttribDivisor(loc,1);
     }
     let r2=0;
@@ -256,7 +265,7 @@ export function driveRenderer(canvas,index) {
     for(const g of meshes)g.n=0;
   }
 
-  function put(g,x,y,z,yaw=0,pitch=0,scale=white,dye=white) {
+  function put(g,x,y,z,yaw=0,pitch=0,scale=white,dye=white,roll=0) {
     const dx=x-eye[0],dy=y-eye[1],dz=z-eye[2],f=axes.front;
     const depth=dx*f[0]+dy*f[1]+dz*f[2];
     const radius=g.radius*Math.max(...scale);
@@ -267,7 +276,11 @@ export function driveRenderer(canvas,index) {
       const data=new Float32Array(g.data.length*2);
       data.set(g.data);g.data=data;
     }
-    g.data.set([x,y,z,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch),...scale,...dye],g.n*stride);
+    const at=g.n*stride;
+    g.data[at]=x;g.data[at+1]=y;g.data[at+2]=z;
+    g.data.set(typeof yaw==='number'?rotation(yaw,pitch,roll):yaw,at+3);
+    g.data.set(scale,at+12);
+    g.data.set(dye,at+15);
     g.n++;
   }
   function pass(shader,vp,shadowPass) {
@@ -279,7 +292,7 @@ export function driveRenderer(canvas,index) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,g.count,g.n);
     }
   }
-  function draw(time) {
+  function draw(time,water=null,wake=null) {
     for(const g of meshes)if(g.n){
       gl.bindBuffer(gl.ARRAY_BUFFER,g.instances);
       gl.bufferData(gl.ARRAY_BUFFER,g.data.subarray(0,g.n*stride),gl.DYNAMIC_DRAW);
@@ -295,6 +308,9 @@ export function driveRenderer(canvas,index) {
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(opaque.obj);
+    if(water?.entry)gl.uniform4f(opaque.wake,water.x,water.z,water.elapsed-water.entry,water.speed*.06);
+    else if(wake && time-wake.at<3.3)gl.uniform4f(opaque.wake,wake.x,wake.z,time-wake.at,wake.speed*.06);
+    else gl.uniform4f(opaque.wake,0,0,-1,0);
     gl.uniform3fv(opaque.eye,eye);gl.uniform3fv(opaque.haze,haze);
     gl.uniform3fv(opaque.daylight,daylight);gl.uniform3fv(opaque.sun,sun);
     gl.uniform1f(opaque.time,time);

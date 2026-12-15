@@ -2,6 +2,7 @@
 export const roadsX=[-136,-38,65,170];
 export const roadsZ=[-179,-76,24,130,197];
 export const bounds={left:-152,right:206,top:-215,bottom:215};
+export const waterline=-1.42;
 const clamp=(value,min,max)=>Math.max(min,Math.min(value,max));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -193,7 +194,17 @@ export function drawOverhead(canvas,state,route,target) {
   }
   const visible=p=>Math.abs(p.x-player.x)<w/scale/2+23 && Math.abs(p.z-player.z)<h/scale/2+23;
   for(const p of plan.obstacles) {
-    if(!visible(p))continue;
+    if(p.footOnly || !visible(p))continue;
+    if(p.kind==='lamp'){
+      const a=p.pole;
+      const length=a?7.4*Math.sin(a.angle):0;
+      const x=p.x+length*(a?.dx||0),z=p.z+length*(a?.dz||0);
+      path(ctx,[[p.x,p.z],[x,z]],'#334b5e',.45);
+      circle(ctx,p.x,p.z,.56,'#193651');
+      circle(ctx,x,z,.42,a?.landed?'#475f73':'#ffea98');
+      continue;
+    }
+    if(p.disabled || p.kind==='freight')continue;
     ctx.fillStyle=p.h>11?'#173d54':p.h>5?'#536f83':'#2d4258';
     ctx.fillRect(p.x-p.w*.5,p.z-p.d*.5,p.w,p.d);
     if(p.w>8 && p.d>8){
@@ -202,12 +213,22 @@ export function drawOverhead(canvas,state,route,target) {
   }
   const colors=['#ec6536','#2970b1','#0eac97','#e7ac40','#8461c3'];
   for(const p of plan.boxes){
-    if(!visible(p))continue;
-    const cross=!!p.r;
+    const box=p.body?.hitbox;
+    const {x,z}=box||p;
+    if(box?.sunk || !visible(box||p))continue;
+    const width=(box?.w??(p.r?6.1:2.46))-.2,depth=(box?.d??(p.r?2.46:6.1))-.2;
+    if(box){
+      ctx.fillStyle='#152b4666';
+      ctx.fillRect(x-width/2+box.h*.18,z-depth/2+box.h*.13,width,depth);
+    }
     ctx.fillStyle=colors[p.c];
-    ctx.fillRect(p.x-(cross?2.92:1.11),p.z-(cross?1.11:2.92),cross?5.84:2.22,cross?2.22:5.84);
+    ctx.fillRect(x-width/2,z-depth/2,width,depth);
+    if(box){
+      ctx.strokeStyle='#25394b';ctx.lineWidth=.12;
+      ctx.strokeRect(x-width/2,z-depth/2,width,depth);
+    }
   }
-  path(ctx,route.map(p=>[p.x,p.z]),'#ffca45',.69);
+  if(!state.water)path(ctx,route.map(p=>[p.x,p.z]),'#ffca45',.69);
   if(driving){
     ctx.lineWidth=.5;ctx.strokeStyle=loaded?'#6affc6':'#ffca45';
     ctx.beginPath();ctx.arc(target.x,target.z,7.75,0,Math.PI*2);ctx.stroke();
@@ -219,6 +240,10 @@ export function drawOverhead(canvas,state,route,target) {
     ctx.restore();
   }
   ctx.save();ctx.translate(truck.x,truck.z);ctx.rotate(truck.yaw);
+  if(state.water){
+    ctx.globalAlpha=clamp(1.23+state.water.height*.21,0,1);
+    ctx.scale(1,Math.cos(state.water.angle*.8));
+  }
   ctx.fillStyle='#122f44';ctx.fillRect(-1.45,-4.85,2.9,9.7);
   ctx.fillStyle='#ff9026';ctx.fillRect(-1.28,-4.7,2.56,2.98);
   ctx.fillStyle='#23455d';ctx.fillRect(-1.15,-4.46,2.3,.9);
@@ -230,6 +255,16 @@ export function drawOverhead(canvas,state,route,target) {
   if(!driving){
     circle(ctx,person.x,person.z,.75,'#143347');
     circle(ctx,person.x,person.z,.58,'#ffe167');
+  }
+  for(const f of state.fx){
+    if(f.age<0)continue;
+    ctx.globalAlpha=1-f.age/f.time;
+    if(f.form==='ring'){
+      ctx.beginPath();ctx.arc(f.x,f.z,f.size*(.24+1.05*Math.sqrt(f.age/f.time)),0,Math.PI*2);
+      ctx.strokeStyle='#f1ffff';ctx.lineWidth=.34;ctx.stroke();
+    }else{
+      circle(ctx,f.x,f.z,Math.max(.19,f.size*1.4),f.form==='spark'?'#ffdf56':f.form==='dust'?'#eedfc5':'#deffff');
+    }
   }
   ctx.restore();
 }

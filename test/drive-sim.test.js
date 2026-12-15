@@ -55,3 +55,39 @@ test('safe door choice follows rotation and available space',()=>{
   assert.ok(nearCab(right,t) && right.z>t.z);
   assert.equal(exitCab(t,[box(left),box(right)]),null);
 });
+
+test('angled impact measures normal approach speed and a broken pole lets the truck pass',()=>{
+  const t=newTruck(0,0,Math.PI/6), box={x:3.7,z:0,w:.4,d:30};
+  t.speed=20;
+  const hits=[];
+  const speed=stepTruck(t,{},.1,[box],false,(item,v,nx,nz)=>{
+    hits.push([v,nx,nz]);item.disabled=true;
+  });
+  assert.equal(hits.length,1);
+  assert.equal(hits[0][0],speed);
+  assert.ok(speed>9.5 && speed<10.1);
+  assert.deepEqual(hits[0].slice(1),[1,0]);
+  assert.ok(t.speed>14 && t.speed<16 && t.x>.7);
+});
+
+test('reverse collision uses the rearward approach speed',()=>{
+  const t=newTruck(0,0), box={x:0,z:5,w:10,d:.4};
+  t.speed=-4;
+  let normal;
+  const hit=stepTruck(t,{},.1,[box],false,(_box,_speed,nx,nz)=>{normal=[nx,nz];});
+  assert.ok(hit>3.8 && hit<=4);
+  assert.equal(Math.abs(normal[0]),0);
+  assert.equal(normal[1],1);
+  assert.equal(t.speed,0);
+});
+
+test('foot-only barriers admit trucks, and disabled rotated barriers admit pedestrians',()=>{
+  const barrier={x:0,z:0,w:.2,d:10,yaw:Math.PI/2,footOnly:true,disabled:false};
+  const p={x:3,z:2};
+  assert.ok(canPark(0,0,0,[barrier]));
+  walk(p,0,-4,1,[barrier],null);assert.ok(p.z>=.46);
+  barrier.disabled=true;
+  walk(p,0,-4,1,[barrier],null);assert.ok(p.z<0);
+  barrier.disabled=false;barrier.footOnly=false;
+  assert.ok(!canPark(4,0,0,[barrier]) && canPark(0,6,0,[barrier]));
+});

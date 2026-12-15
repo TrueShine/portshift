@@ -123,6 +123,47 @@ function play(cue) {
   if(!ctx || !soundLevel || doc?.hidden) return;
   const t=ctx.currentTime+.005;
   switch(cue) {
+    case 'splash':
+      tone(effects,112,t,.41,.31,38);
+      hiss(effects,650,t,.66,.68,'lowpass',.26);
+      hiss(effects,3200,t+.07,.55,.33,'bandpass',.25);
+      hiss(effects,1250,t+.33,.83,.22,'bandpass',.32);
+      [.48,.54,.68,.84,.93].forEach((delay,i)=>{
+        const hz=245+42*i;
+        tone(effects,hz,t+delay,.072,.049,hz*1.65);
+      });
+      break;
+    case 'lamp-break':
+      tone(effects,470,t,.18,.14,184,'triangle');
+      hiss(effects,4300,t,.16,.36,'highpass');
+      [1691,2579,3413,2137].forEach((hz,i)=>{
+        tone(effects,hz,t+.019*i,.16,.042,hz*.987);
+      });
+      hiss(effects,2400,t+.12,.07,.15);
+      break;
+    case 'pole-land':
+      tone(effects,191,t,.36,.17,138,'triangle');
+      tone(effects,772,t,.46,.077,765);
+      hiss(effects,1750,t,.14,.27);
+      tone(effects,744,t+.19,.23,.053,737);
+      break;
+    case 'container-hit':
+      tone(effects,129,t,.28,.28,67);
+      hiss(effects,1020,t,.13,.31);
+      [226,372,591,923].forEach((hz,i)=>{
+        tone(effects,hz,t+.003*i,.62-.07*i,.13/(i+1),hz*.976);
+      });
+      break;
+    case 'container-land':
+      tone(effects,88,t,.44,.31,39);
+      hiss(effects,680,t,.29,.4,'lowpass');
+      tone(effects,167,t+.016,.46,.12,142,'triangle');
+      hiss(effects,1580,t+.054,.2,.17);
+      tone(effects,362,t+.094,.21,.062,351);
+      break;
+    case 'rescue':
+      chime([62,69],t,.14,.085);
+      break;
     case 'horn':
       for (const [start,length] of [[0,.20],[.25,.38]]) {
         for(const [frequency,level] of [[311,.12],[392,.082]]) {
