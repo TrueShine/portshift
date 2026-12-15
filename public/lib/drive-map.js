@@ -165,3 +165,71 @@ export function drawMap(canvas,{player,truck,points=[],target,route=[],expanded=
   ctx.fillStyle='#f0faf5';ctx.font='bold '+(small?9:11)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.fillText('N',north+2,north+2);
 }
+
+// Playable overhead view for devices without WebGL. It uses the actual
+// collision footprints rather than the small chart's simplified blocks.
+export function drawOverhead(canvas,state,route,target) {
+  const {truck,driving,person,traffic,plan,loaded}=state;
+  const player=driving ? truck : person;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w || !h)return;
+  const ratio=Math.min(devicePixelRatio||1,2,1900/Math.max(w,h));
+  if(canvas.width!==Math.round(w*ratio) || canvas.height!==Math.round(h*ratio)){
+    canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+  }
+  const ctx=canvas.getContext('2d');
+  if(!ctx)return;
+  const scale=Math.min(w,h)/(driving?84:49);
+  ctx.setTransform(ratio,0,0,ratio,0,0);
+  ctx.fillStyle='#147397';ctx.fillRect(0,0,w,h);
+  ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,scale);ctx.translate(-player.x,-player.z);
+  const {left,right,top,bottom}=bounds;
+  ctx.fillStyle='#8ca2a7';ctx.fillRect(left,top,right-left,bottom-top);
+  ctx.strokeStyle='#f0c367';ctx.lineWidth=.85;ctx.strokeRect(left,top,right-left,bottom-top);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for(const [color,width] of [['#445970',17],['#f2e8c9',.2]]){
+    for(const x of roadsX)path(ctx,[[x,roadsZ[0]],[x,roadsZ.at(-1)]],color,width);
+    for(const z of roadsZ)path(ctx,[[roadsX[0],z],[roadsX.at(-1),z]],color,width);
+  }
+  const visible=p=>Math.abs(p.x-player.x)<w/scale/2+23 && Math.abs(p.z-player.z)<h/scale/2+23;
+  for(const p of plan.obstacles) {
+    if(!visible(p))continue;
+    ctx.fillStyle=p.h>11?'#173d54':p.h>5?'#536f83':'#2d4258';
+    ctx.fillRect(p.x-p.w*.5,p.z-p.d*.5,p.w,p.d);
+    if(p.w>8 && p.d>8){
+      ctx.fillStyle='#bed2d5';ctx.fillRect(p.x-p.w*.5+.45,p.z-p.d*.5+.45,p.w-.9,p.d*.45);
+    }
+  }
+  const colors=['#ec6536','#2970b1','#0eac97','#e7ac40','#8461c3'];
+  for(const p of plan.boxes){
+    if(!visible(p))continue;
+    const cross=!!p.r;
+    ctx.fillStyle=colors[p.c];
+    ctx.fillRect(p.x-(cross?2.92:1.11),p.z-(cross?1.11:2.92),cross?5.84:2.22,cross?2.22:5.84);
+  }
+  path(ctx,route.map(p=>[p.x,p.z]),'#ffca45',.69);
+  if(driving){
+    ctx.lineWidth=.5;ctx.strokeStyle=loaded?'#6affc6':'#ffca45';
+    ctx.beginPath();ctx.arc(target.x,target.z,7.75,0,Math.PI*2);ctx.stroke();
+  }
+  for(const car of traffic){
+    ctx.save();ctx.translate(car.x,car.z);ctx.rotate(car.yaw);
+    ctx.fillStyle=car.kind?'#71ebdd':'#fd6956';ctx.fillRect(-1,-2.3,2,4.6);
+    ctx.fillStyle='#14314a';ctx.fillRect(-.85,-1.3,1.7,.8);
+    ctx.restore();
+  }
+  ctx.save();ctx.translate(truck.x,truck.z);ctx.rotate(truck.yaw);
+  ctx.fillStyle='#122f44';ctx.fillRect(-1.45,-4.85,2.9,9.7);
+  ctx.fillStyle='#ff9026';ctx.fillRect(-1.28,-4.7,2.56,2.98);
+  ctx.fillStyle='#23455d';ctx.fillRect(-1.15,-4.46,2.3,.9);
+  ctx.fillStyle=loaded?colors[state.contract.color]:'#c39d6f';
+  ctx.fillRect(-1.2,-1.5,2.4,6.05);
+  for(let i=0;i<6;i++){ctx.fillStyle='#ffffff6b';ctx.fillRect(-1.2,i-.96,2.4,.09);}
+  polygon(ctx,[[0,-7],[-1.1,-5.4],[1.1,-5.4]],'#fff5b5');
+  ctx.restore();
+  if(!driving){
+    circle(ctx,person.x,person.z,.75,'#143347');
+    circle(ctx,person.x,person.z,.58,'#ffe167');
+  }
+  ctx.restore();
+}

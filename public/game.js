@@ -477,6 +477,8 @@ document.addEventListener('keydown', e => {
     adjacent(e.key === 'ArrowLeft' ? -1 : 1);
     e.preventDefault();
   } else if (e.key === 'Escape' && !e.repeat) {
+    // Keep the same key from closing the dialog that it just opened.
+    e.preventDefault();
     if(!active?.closeMap?.())pause();
   } else if (active) {
     active.key?.(e);

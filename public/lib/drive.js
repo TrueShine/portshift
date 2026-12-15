@@ -3,7 +3,7 @@ import { ports } from './ports.js';
 import { audio } from './audio.js';
 import { driveRenderer } from './drive-renderer.js';
 import { harborWorld } from './drive-world.js';
-import { drawMap, routeTo } from './drive-map.js';
+import { drawMap, routeTo, drawOverhead } from './drive-map.js';
 import { hauling } from './haul.js';
 
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -291,7 +291,7 @@ export function freeDrive(root,port,record,saveRecord) {
       steer:stick ? stick.dx : Number(held('KeyD','ArrowRight'))-Number(held('KeyA','ArrowLeft')),
       brake:held('Space')||suppressGas,
       run:held('ShiftLeft','ShiftRight') || !!stick,
-      yaw
+      yaw:engine ? yaw : 0
     };
   }
 
@@ -334,7 +334,7 @@ export function freeDrive(root,port,record,saveRecord) {
       speed.style.setProperty('--gas',Math.min(100,kph*100/85)+'%');
     }
     if(s.now>=receiptUntil)receipt.classList.remove('visible');
-    if(goal.label!==currentGoal || s.now-mapTime>.085 || mapTime<0){
+    if(goal.label!==currentGoal || s.now-mapTime>(engine ? .085 : .033) || mapTime<0){
       mapTime=s.now;
       currentGoal=goal.label;
       route=sim.route();
@@ -343,7 +343,7 @@ export function freeDrive(root,port,record,saveRecord) {
         route:mapOpen?routeTo(truck,target):route,expanded:mapOpen,
         freight:mapOpen && !s.loaded?routeTo(s.contract.from,s.contract.to):[]};
       if(engine || mapOpen)drawMap(mapCanvas,data);
-      if(!engine)drawMap(flatMap,data);
+      if(!engine)drawOverhead(flatMap,s,route,goal);
     }
   }
 
@@ -367,7 +367,7 @@ export function freeDrive(root,port,record,saveRecord) {
   }
 
   function draw(dt) {
-    if(!engine)return;
+    if(!engine){marker();return;}
     const portrait=viewport.clientWidth<viewport.clientHeight*.89;
     const pos=s.driving?truck:person;
     if(s.driving && !drag && s.now-lastCamera>1.6) {

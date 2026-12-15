@@ -33,7 +33,7 @@
 .drive [hidden],.drive:not(.touch) .drive-touch,.drive:not(.aboard) .speed,
 .drive:not(.aboard) [data-go=horn],.drive:not(.aboard) .pedals,.drive:not(.aboard) .wheel-controls,
 .drive.aboard .joystick,.drive:not(.chart) .drive-chart,.drive.chart .street-view,.drive.chart [data-go=camera],
-.drive.chart:not(.map-open) .drive-map,.drive.chart .drive-pin { display:none; }
+.drive.chart:not(.map-open) .drive-map canvas,.drive.chart .drive-pin { display:none; }
 .street-view,.drive-dim { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
 .street-view:active { cursor:grabbing; }
 .drive-dim { background:linear-gradient(#021b3d44 0%,transparent 20%,transparent 75%,#02142569 100%); pointer-events:none; }
@@ -83,7 +83,9 @@
 .drive-receipt span,.drive-receipt small { font-size:15px; font-weight:800; }
 .drive-receipt small { font-size:14px; color:#cee1ff; }
 .drive.chart { background:#123b52; }
-.drive-chart { position:absolute; display:block; width:min(100vw,100dvh); aspect-ratio:1; inset:0; margin:auto; }
+.drive-chart { position:absolute; display:block; width:100%; height:100%; inset:0; }
+.drive.chart:not(.map-open) .drive-map { width:auto; aspect-ratio:auto; height:auto; border:var(--line); border-radius:12px; }
+.drive.chart:not(.map-open) .drive-map span { position:static; font-size:14px; padding:10px 14px; }
 @media (max-width:900px),(max-height:580px) {
   .drive-top { gap:9px; }
   .drive-top .round { width:39px; font-size:15px; }
