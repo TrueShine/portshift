@@ -178,7 +178,8 @@ export function driveRenderer(canvas,index) {
   const sky=program(skyVertex,skyFragment);
   const opaque=program(worldVertex,worldFragment);
   const depth=program(worldVertex,'#version 300 es\nprecision mediump float; void main(){}');
-  const size=Math.min(canvas.clientWidth<760 ? 1024 : 2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  const baseSize=Math.min(canvas.clientWidth<760 ? 1024 : 2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  let size=baseSize, quality=2,slow=0,fast=0;
   const shadows=gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D,shadows);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,size,size,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
@@ -194,6 +195,21 @@ export function driveRenderer(canvas,index) {
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
+
+  // Adapt only after a sustained frame-time change. Input, simulation, HUD
+  // and map remain at full precision on integrated and mobile GPUs.
+  function budget(dt) {
+    if(dt<=0)return;
+    slow=dt>.047 ? slow+1 : Math.max(0,slow-2);
+    fast=dt<.022 ? fast+1 : Math.max(0,fast-3);
+    const level=slow>=9 ? Math.max(quality-1,0) : fast>175 ? Math.min(quality+1,2) : quality;
+    if(level===quality)return;
+    quality=level;
+    slow=fast=0;
+    size=Math.min(baseSize,[640,1024,baseSize][quality]);
+    gl.bindTexture(gl.TEXTURE_2D,shadows);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,size,size,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+  }
 
   // Position, yaw/pitch sines & cosines, scale and color. One instanced call
   // per type of prop keeps hundreds of containers and trees inexpensive.
@@ -226,7 +242,8 @@ export function driveRenderer(canvas,index) {
   function camera(origin,aim,fov) {
     eye=origin;
     w=Math.max(1,canvas.clientWidth);h=Math.max(1,canvas.clientHeight);
-    const dpr=Math.min(devicePixelRatio || 1,1.75,1820/Math.max(w,h),Math.sqrt(1728000/(w*h)));
+    const pixelLimit=[290000,740000,1728000][quality];
+    const dpr=Math.min(devicePixelRatio || 1,1.75,1820/Math.max(w,h),Math.sqrt(pixelLimit/(w*h)));
     if(canvas.width!==Math.floor(w*dpr) || canvas.height!==Math.floor(h*dpr)) {
       canvas.width=Math.floor(w*dpr);canvas.height=Math.floor(h*dpr);
     }
@@ -277,11 +294,6 @@ export function driveRenderer(canvas,index) {
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.bindVertexArray(null);
-    gl.useProgram(sky.obj);
-    gl.uniform3fv(sky.front,axes.front);gl.uniform3fv(sky.up,times(axes.up,sy));gl.uniform3fv(sky.right,times(axes.right,sx));
-    gl.uniform3fv(sky.zenith,zenith);gl.uniform3fv(sky.haze,haze);gl.uniform1f(sky.time,time);
-    gl.drawArrays(gl.TRIANGLES,0,3);
     gl.useProgram(opaque.obj);
     gl.uniform3fv(opaque.eye,eye);gl.uniform3fv(opaque.haze,haze);
     gl.uniform3fv(opaque.daylight,daylight);gl.uniform3fv(opaque.sun,sun);
@@ -289,6 +301,11 @@ export function driveRenderer(canvas,index) {
     gl.uniformMatrix4fv(opaque.light,false,light);
     gl.bindTexture(gl.TEXTURE_2D,shadows);
     pass(opaque,transform,false);
+    gl.bindVertexArray(null);
+    gl.useProgram(sky.obj);
+    gl.uniform3fv(sky.front,axes.front);gl.uniform3fv(sky.up,times(axes.up,sy));gl.uniform3fv(sky.right,times(axes.right,sx));
+    gl.uniform3fv(sky.zenith,zenith);gl.uniform3fv(sky.haze,haze);gl.uniform1f(sky.time,time);
+    gl.drawArrays(gl.TRIANGLES,0,3);
   }
   function project(x,y,z) {
     const v=[x-eye[0],y-eye[1],z-eye[2]];
@@ -303,5 +320,5 @@ export function driveRenderer(canvas,index) {
     gl.deleteTexture(shadows);gl.deleteFramebuffer(target);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
-  return {mesh,camera,put,draw,project,destroy};
+  return {mesh,camera,put,draw,project,destroy,budget,get quality(){return quality;}};
 }

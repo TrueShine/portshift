@@ -70,7 +70,7 @@ function polygon(ctx,points,fill) {
 }
 
 // Draw the harbor chart in metres, then overlay fixed-size symbols in CSS pixels.
-export function drawMap(canvas,{player,truck,points=[],target,route=[],expanded=false}) {
+export function drawMap(canvas,{player,truck,points=[],target,route=[],expanded=false,freight=[]}) {
   const size=Math.min(canvas.clientWidth,canvas.clientHeight);
   if(!size) return;
   const pixels=Math.round(size*Math.min(globalThis.devicePixelRatio||1,2));
@@ -124,6 +124,17 @@ export function drawMap(canvas,{player,truck,points=[],target,route=[],expanded=
     if(target && distance(p,target)<1) continue;
     const [x,y]=map(p);circle(ctx,x,y,expanded?3.4:2,'#294350');circle(ctx,x,y,expanded?2.1:1.2,'#b3d9cc');
   }
+  if(expanded && freight.length){
+    const trail=freight.map(map);
+    ctx.setLineDash([6,5]);
+    path(ctx,trail,'#0f423e',6);
+    path(ctx,trail,'#63f7c2',3.5);
+    ctx.setLineDash([]);
+    const [x,y]=trail.at(-1);
+    circle(ctx,x,y,8.5,'#103c39');
+    circle(ctx,x,y,6.5,'#63f7c2');
+    circle(ctx,x,y,2.5,'#153d40');
+  }
   if(truck && truck!==player && distance(truck,player)>1) {
     const [x,y]=map(truck);
     ctx.save();ctx.translate(x,y);ctx.rotate(truck.yaw||0);
@@ -144,7 +155,7 @@ export function drawMap(canvas,{player,truck,points=[],target,route=[],expanded=
       circle(ctx,x,y,small?4:6,'#513f28');circle(ctx,x,y,small?3:4.5,'#ffcd50');circle(ctx,x,y,small?1.1:1.9,'#805131');
     }
   }
-  const [px,py]=map(player),unit=small?.77:1;
+  const [px,py]=map(player),unit=small ? .77 : 1;
   ctx.save();ctx.translate(px,py);ctx.rotate(player.yaw||0);ctx.scale(unit,unit);
   polygon(ctx,[[0,-10],[7.2,7],[0,4],[-7.2,7]],'#15364a');
   polygon(ctx,[[0,-8],[5.4,5.3],[0,2.6],[-5.4,5.3]],'#f6fff1');

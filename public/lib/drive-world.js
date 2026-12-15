@@ -17,12 +17,12 @@ export const berths=[
   {x:-136,z:157,label:'3부두'}
 ];
 export const warehouses=[
-  {x:-136,z:-131,label:'냉장 창고'},
-  {x:65,z:-130,label:'수출 창고'},
-  {x:170,z:74,label:'유통 센터'},
-  {x:16,z:130,label:'화물 터미널'},
-  {x:117,z:-76,label:'부품 창고'},
-  {x:-38,z:76,label:'보세 창고'}
+  {x:-136,z:-131,label:'냉장 창고',yaw:0},
+  {x:65,z:-130,label:'수출 창고',yaw:Math.PI},
+  {x:170,z:74,label:'유통 센터',yaw:Math.PI},
+  {x:16,z:130,label:'화물 터미널',yaw:quarter},
+  {x:117,z:-76,label:'부품 창고',yaw:-quarter},
+  {x:-38,z:76,label:'보세 창고',yaw:0}
 ];
 
 function roadMesh() {
@@ -81,9 +81,16 @@ function skyline(index) {
   let seed=712+index*912;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const facades=[0x4a8cb2,0x5c87a7,0xd8d4c2,0x779bad,0x8ebad0,0x407591];
+  // Distant waterfront. Keep the city on level ground in front of the
+  // foothills, including when the camera looks from the far ends of the pier.
+  const coast=(i,r,y)=>[27+r*Math.cos(i*Math.PI/48),y,r*Math.sin(i*Math.PI/48)];
+  for(let i=0;i<96;i++){
+    g.quad(coast(i,333,-2),coast(i+1,333,-2),coast(i+1,333,1.4),coast(i,333,1.4),[0,.5,.5],0x667e8e);
+    g.quad(coast(i,333,1.4),coast(i+1,333,1.4),coast(i+1,480,1.4),coast(i,480,1.4),[0,1,0],0x56968c);
+  }
   for(let i=0;i<75;i++){
     const theta=2*Math.PI*i/75;
-    const r=350+rand()*100;
+    const r=358+rand()*37;
     const x=27+r*Math.cos(theta),z=r*Math.sin(theta);
     const h=8+rand()**2*96*(index===1 ? .38 : 1);
     const w=13+rand()*18,d=13+rand()*19;
@@ -96,13 +103,13 @@ function skyline(index) {
     const ridge=[];
     for(let i=0;i<96;i++){
       const theta=i*Math.PI/48;
-      const r=465+k*80+rand()*23;
+      const r=504+k*58+rand()*23;
       const h=(index===0?116:62)*(1+Math.sin(theta*6+index)*.39+rand()*.44);
-      ridge.push([r*Math.cos(theta),h,r*Math.sin(theta)]);
+      ridge.push([27+r*Math.cos(theta),h,r*Math.sin(theta)]);
     }
     for(let i=0;i<96;i++){
       const a=ridge[i],b=ridge[(i+1)%96];
-      g.quad([a[0]*.59,-5,a[2]*.59],[b[0]*.59,-5,b[2]*.59],b,a,[0,1,0],k?0x425c8d:0x245764);
+      g.quad(coast(i,427+k*45,-5),coast(i+1,427+k*45,-5),b,a,[0,1,0],k?0x425c8d:0x245764);
     }
   }
   return g;
@@ -122,6 +129,26 @@ function spreader() {
   for(const s of [-1,1])for(const t of [-1,1]){
     g.block(s,0,t*2.69,.52,.67,.6,0xe37824);
   }
+  return g;
+}
+
+function receivingBay() {
+  const g=new Shape(), teal=0x0aa491;
+  g.block(13.6,0,0,4.8,1.05,10.8,metal);
+  g.block(13.6,1.05,0,4.8,.16,10.8,yellow);
+  for(const side of [-1,1]){
+    const z=side*4.46;
+    g.block(13.6,1.21,z,1.15,11.4,1,teal);
+    g.block(13.6,1.21,z,1.2,1.1,1.06,yellow);
+    g.block(3,11.3,z,26,1,1.01,teal);
+    g.block(3,12.3,z,26,.14,1.05,white);
+    g.block(3,11.1,z,26,.2,.37,metal);
+    for(let j=0;j<4;j++)g.block(13.6,2.39+j*.3,z,1.18,.12,1.02,metal);
+    for(let i=0;i<8;i++)g.block(-9.35+i*.6,11.47,z,.34,.68,1.03,white);
+  }
+  for(const x of [-9,0,13.6])g.block(x,11.3,0,1,1,8.7,teal);
+  g.block(13.6,12.4,0,4,1.2,8,metal);
+  g.block(13.6,13.6,0,4.15,.23,8.15,teal);
   return g;
 }
 
@@ -163,6 +190,11 @@ function populate(index) {
   for(const spot of berths) {
     add('gantry',spot.x,spot.z);
     for(const dx of [-10,10])for(const dz of [-7,7])obstacles.push({x:spot.x+dx,z:spot.z+dz,w:2.95,d:3.89,h:23});
+  }
+  for(const p of warehouses){
+    const [x,,z]=localOffset(p,[13.6,0,0]);
+    const across=Math.abs(Math.sin(p.yaw))>.5;
+    obstacles.push({x,z,w:across?10.8:4.8,d:across?4.8:10.8,h:13.8});
   }
   function stack(x,z,r,count,n){
     const cross=r===quarter;
@@ -233,6 +265,7 @@ export function harborWorld(renderer,index,plan) {
   const city=mesh(skyline(index).data,false);
   const simple=palette.map(c=>mesh(lowDetailBox(c).data));
   const hook=mesh(spreader().data);
+  const dock=mesh(receivingBay().data);
   const wires=mesh(trussCord().data);
   const rings=[mesh(destination(false).data,false),mesh(destination(true).data,false)];
   const guide=mesh(chevron().data,false);
@@ -262,16 +295,24 @@ export function harborWorld(renderer,index,plan) {
     }
     if(braking)put(brake,x,0,z,yaw);
     const [cx,cy,cz]=localOffset(truck,cargoOffset);
-    if(transfer){
+    if(transfer?.loading){
       const progress=transfer.elapsed/transfer.duration;
-      const k=transfer.loading ? 1-ease(progress) : ease(progress);
+      const k=1-ease(progress);
       const high=cy+k*10.2;
-      const drift=ease((k-.6)/.4)*(transfer.loading ? -10 : 4);
+      const drift=ease((k-.6)/.4)*(-10);
       put(trucks.cargo[contract.color],cx+drift,high,cz,yaw);
-      if(transfer.loading) {
-        put(hook,cx+drift,high+2.57,cz,yaw);
-        put(wires,cx+drift,high+3.04,cz,yaw,0,[1,Math.max(.1,22.7-high-3.04),1]);
-      }
+      put(hook,cx+drift,high+2.57,cz,yaw);
+      put(wires,cx+drift,high+3.04,cz,yaw,0,[1,Math.max(.1,22.7-high-3.04),1]);
+    } else if(transfer) {
+      const p=contract.to,t=transfer.elapsed/transfer.duration;
+      const [tx,,tz]=localOffset(p,[13.6,0,0]);
+      const traverse=ease((t-.26)/.49),lower=ease((t-.75)/.25);
+      const height=cy+(6.1-cy)*ease(t/.26)-(6.1-1.21)*lower;
+      const hx=cx+(tx-cx)*traverse,hz=cz+(tz-cz)*traverse;
+      const heading=yaw+.5*Math.atan2(Math.sin(2*(p.yaw-yaw)),Math.cos(2*(p.yaw-yaw)))*traverse;
+      put(trucks.cargo[contract.color],hx,height,hz,heading);
+      put(hook,hx,height+2.55,hz,heading);
+      put(wires,hx,height+3,hz,heading,0,[1,8.4-height,1]);
     } else if(loaded)put(trucks.cargo[contract.color],cx,cy,cz,yaw);
   }
 
@@ -285,13 +326,21 @@ export function harborWorld(renderer,index,plan) {
     put(prop.ship,240,-1.4,7+Math.sin(now*.021)*150,Math.PI);
     for(const p of plan.props)put(prop[p.kind],p.x,0,p.z,p.yaw,0,p.scale,p.dye);
     for(const b of plan.boxes) {
-      const near=(b.x-eye[0])**2+(b.z-eye[2])**2<47**2;
+      const near=(b.x-eye[0])**2+(b.z-eye[2])**2<(21+13*renderer.quality)**2;
       put(near?trucks.cargo[b.c]:simple[b.c],b.x,b.y,b.z,b.r);
     }
     for(const p of berths){
       if(p===contract.from && state.transfer?.loading)continue;
       const x=p.x-9.5, h=14+.5*Math.sin(now+p.z);
       put(hook,x,h,p.z);put(wires,x,h+.35,p.z,0,[1,22.7-h-.35,1]);
+    }
+    for(const p of warehouses){
+      put(dock,p.x,0,p.z,p.yaw);
+      if(state.transfer && loaded && p===contract.to)continue;
+      const [x,,z]=localOffset(p,[13.6,0,0]);
+      put(hook,x,7.4,z,p.yaw);
+      put(wires,x,7.84,z,p.yaw,0,[1,3.5,1]);
+      if(state.delivered.has(p))put(trucks.cargo[state.delivered.get(p)],x,1.21,z,p.yaw);
     }
     for(const car of traffic)put(trucks.traffic[car.kind],car.x,0,car.z,car.yaw,0,unit,car.dye);
     if(!driving)drawPlayer(person,phase,stride);

@@ -8,6 +8,27 @@ import { routeTo } from '../public/lib/drive-map.js';
 const input={throttle:1,steer:0,brake:false,yaw:0,run:false};
 const idle={...input,throttle:0};
 
+test('the dispatch board offers a job at every quay, then locks the cargo in transit',()=>{
+  for(let index=0;index<6;index++)for(const runs of [0,1,2,29,30,31,900]){
+    const game=hauling(index,{runs,won:0},()=>{});
+    const s=game.state;
+    assert.equal(new Set(s.jobs.map(j=>j.from)).size,3);
+    assert.deepEqual(s.contract,dispatch(index,runs));
+    assert.equal(game.selectJob(6),false);
+    assert.ok(game.selectJob(2));
+    assert.equal(s.contract,s.jobs[2]);
+    game.interact();
+    assert.deepEqual(game.goal(),s.jobs[2].from);
+    Object.assign(s.truck,{x:s.contract.from.x,z:s.contract.from.z});
+    game.interact();
+    assert.equal(game.selectJob(0),false);
+    for(let i=0;i<22;i++)game.step(idle,.1);
+    assert.equal(s.loaded,true);
+    assert.equal(game.selectJob(1),false);
+    assert.equal(game.goal(),s.jobs[2].to);
+  }
+});
+
 test('all six ports have a playable first haul, and only the confirmed delivery credits a fare',()=>{
   for(let index=0;index<6;index++){
     const receipts=[];
@@ -28,6 +49,7 @@ test('all six ports have a playable first haul, and only the confirmed delivery 
     }
     assert.deepEqual(receipts,[{fare:60000,bonus:10000}]);
     assert.deepEqual(game.state.record,{runs:1,won:60000});
+    assert.equal(game.state.delivered.get(warehouses[0]),index%5);
     assert.deepEqual(save,{runs:0,won:0});
     assert.equal(game.state.loaded,false);
     assert.notEqual(game.state.contract.to,warehouses[0]);

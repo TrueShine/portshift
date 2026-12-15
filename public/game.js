@@ -477,7 +477,7 @@ document.addEventListener('keydown', e => {
     adjacent(e.key === 'ArrowLeft' ? -1 : 1);
     e.preventDefault();
   } else if (e.key === 'Escape' && !e.repeat) {
-    pause();
+    if(!active?.closeMap?.())pause();
   } else if (active) {
     active.key?.(e);
   }
@@ -492,7 +492,7 @@ function frame(now) {
   if (active && !active.done && !modal.open && !document.hidden) {
     const dt = Math.max(0, (now - (lastFrame ?? now)) / 1000);
     active.clock(dt);
-    active.tick?.(Math.min(0.06, dt));
+    active.tick?.(Math.min(stage==='drive' ? .1 : .06, dt));
   }
   lastFrame = now;
   requestAnimationFrame(frame);

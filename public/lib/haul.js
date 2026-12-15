@@ -18,6 +18,17 @@ export function dispatch(index,runs) {
   return {from,to,cargo,fee,color:(index+runs*3)%5};
 }
 
+function offers(index,runs) {
+  const jobs=[];
+  // The initial haul can share a quay with one of the three rotating offers.
+  const first=runs===0?0:1+(runs-1)%30;
+  for(let i=0;i<=berths.length && jobs.length<berths.length;i++){
+    const job=dispatch(index,first+i);
+    if(!jobs.some(other=>other.from===job.from))jobs.push(job);
+  }
+  return jobs;
+}
+
 function makeTraffic() {
   const cars=[];
   const tints=[[1,1,1],[.96,1.15,1.25],[.74,.86,1.1],[1.13,1.04,.85]];
@@ -60,10 +71,17 @@ export function hauling(index,record,notify) {
   const person={x:-138.65,z:98.15,yaw:1.18};
   const traffic=makeTraffic();
   const obstacles=[...plan.obstacles,...traffic];
-  const state={truck,person,driving:false,loaded:false,transfer:null,contract:dispatch(index,record.runs),
+  const jobs=offers(index,record.runs);
+  const state={truck,person,driving:false,loaded:false,transfer:null,jobs,contract:jobs[0],delivered:new Map(),
     traffic,plan,points,spin:0,braking:false,now:0,phase:0,stride:0,record:{...record},bumps:0};
   let bumpAt=-10,steps=0,assist=false,passThrough=false;
   const destination=()=>state.loaded ? state.contract.to : state.contract.from;
+  function selectJob(id) {
+    if(state.loaded || state.transfer || !state.jobs[id])return false;
+    state.contract=state.jobs[id];
+    assist=passThrough=false;
+    return true;
+  }
   function goal() {
     if(state.driving)return destination();
     return {x:truck.x+3.1*Math.sin(truck.yaw),z:truck.z-3.1*Math.cos(truck.yaw),label:'내 트럭'};
@@ -88,7 +106,7 @@ export function hauling(index,record,notify) {
     if(Math.abs(truck.speed)>1.6){notify('note','브레이크를 밟고 정차하세요.');return;}
     truck.speed=0;
     if(!exit && length(truck,destination())<9){
-      state.transfer={loading:!state.loaded,elapsed:0,duration:state.loaded?1.35:1.8};
+      state.transfer={loading:!state.loaded,elapsed:0,duration:state.loaded?1.95:1.8};
       assist=false;
       notify('transfer');
       return;
@@ -110,9 +128,11 @@ export function hauling(index,record,notify) {
     } else {
       const bonus=state.bumps===0?10000:0;
       const fare=state.contract.fee+bonus;
+      state.delivered.set(state.contract.to,state.contract.color);
       state.record.runs++;
       state.record.won+=fare;
-      state.contract=dispatch(index,state.record.runs);
+      state.jobs=offers(index,state.record.runs);
+      state.contract=state.jobs[0];
       notify('paid',{fare,bonus});
     }
   }
@@ -192,5 +212,5 @@ export function hauling(index,record,notify) {
     }
   }
 
-  return {state,step,goal,route,prompt,interact,recover};
+  return {state,step,goal,route,prompt,interact,recover,selectJob};
 }

@@ -3,7 +3,7 @@ import { ports } from './ports.js';
 import { audio } from './audio.js';
 import { driveRenderer } from './drive-renderer.js';
 import { harborWorld } from './drive-world.js';
-import { drawMap } from './drive-map.js';
+import { drawMap, routeTo } from './drive-map.js';
 import { hauling } from './haul.js';
 
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -58,19 +58,28 @@ export function freeDrive(root,port,record,saveRecord) {
     <div class="drive-dim"></div>
     <div class="drive-top">
       ${round('pause','일시 정지')}
-      <div class="job">
+      <button class="job" data-go="orders" aria-label="운송 의뢰와 지도 열기">
         <span class="job-symbol">${icon('truck')}</span>
         <div><small>${port.name} · <span class="job-tag"></span></small>
           <b class="job-title" aria-live="polite"></b>
           <span class="job-detail"></span>
         </div>
-      </div>
+      </button>
       <div class="funds"><b></b><small></small></div>
       ${round('help','자유 주행 방법')}
     </div>
-    <button class="drive-map" data-go="map" aria-label="지도 확대" aria-expanded="false">
-      <canvas></canvas><span>${icon('fullscreen')}</span>
-    </button>
+    <div class="dispatch">
+      <button class="drive-map" data-go="map" aria-label="배차 지도 열기" aria-expanded="false">
+        <canvas></canvas><span>배차 ${icon('fullscreen')}</span>
+      </button>
+      <section class="dispatch-board" aria-label="운송 의뢰">
+        <small>${icon('pin')} ${port.name} · 배차 지도</small>
+        <h2></h2>
+        <div class="offers"></div>
+        <div class="map-legend"><span>현재 경로</span><span>배송 경로</span></div>
+        <button class="gold" data-go="back">지도 닫기 ${icon('arrow')}</button>
+      </section>
+    </div>
     <div class="drive-pin" aria-hidden="true"><div>${icon('pin')}<b></b></div><span></span></div>
     <div class="drive-receipt" role="status"></div>
     <div class="speed"><small>정차</small><b>0</b><span>km/h</span><i></i></div>
@@ -96,6 +105,7 @@ export function freeDrive(root,port,record,saveRecord) {
       </div>
     </div>`;
   const viewport=get('.street-view'),map=get('.drive-map'),mapCanvas=get('.drive-map canvas');
+  const board=get('.dispatch-board');
   const pin=get('.drive-pin'),receipt=get('.drive-receipt');
   const action=get('.interact'),hint=get('.drive-hint'),pad=get('.joystick');
   const title=get('.job-title'),detail=get('.job-detail'),tag=get('.job-tag');
@@ -153,16 +163,29 @@ export function freeDrive(root,port,record,saveRecord) {
     audio.motor(null);
   }
 
+  function offers() {
+    board.querySelector('h2').textContent=s.loaded ? '진행 중인 운송' : '운송 의뢰 선택';
+    const list=board.querySelector('.offers');
+    list.innerHTML=(s.loaded?[s.contract]:s.jobs).map((job,i)=>`
+      <button data-contract="${i}" aria-pressed="${job===s.contract}" ${s.loaded?'disabled':''}>
+        <span>${job.from.label} ${icon('arrow')} ${job.to.label}</span>
+        <small>${job.cargo}</small><b>${money(job.fee)}</b>
+      </button>`).join('');
+    board.querySelector('.map-legend').hidden=s.loaded;
+  }
   function toggleMap(next=!mapOpen) {
+    if(next && s.transfer)return;
     mapOpen=next;
     root.classList.toggle('map-open',mapOpen);
+    if(mapOpen)offers();
     map.setAttribute('aria-expanded',String(mapOpen));
-    map.setAttribute('aria-label',mapOpen?'지도 닫기':'지도 확대');
+    map.setAttribute('aria-label',mapOpen?'지도 닫기':'배차 지도 열기');
     mapTime=-1;
     stopInput();
+    updateHud();
   }
   function act(id) {
-    if(id==='map'){toggleMap();return;}
+    if(id==='map' || id==='orders'){toggleMap();return;}
     if(mapOpen){toggleMap(false);return;}
     if(id==='camera'){
       high=!high;tilt=0;
@@ -190,6 +213,14 @@ export function freeDrive(root,port,record,saveRecord) {
   }
 
   listen(root,'click',e=>{
+    const job=e.target.closest('[data-contract]');
+    if(job && mapOpen && sim.selectJob(Number(job.dataset.contract))) {
+      for(const el of board.querySelectorAll('[data-contract]'))el.setAttribute('aria-pressed',String(el===job));
+      audio.play('select');
+      mapTime=-1;
+      updateHud();
+      return;
+    }
     const button=e.target.closest('[data-go]');
     if(button){act(button.dataset.go);button.blur();}
   });
@@ -274,7 +305,7 @@ export function freeDrive(root,port,record,saveRecord) {
       !s.driving ? (p?'트럭에 탑승하세요':'트럭으로 돌아가세요') :
       goal.label+' · '+(s.loaded?'화물 배송':'화물 상차');
     const text=s.driving ? s.contract.cargo+' · '+money(s.contract.fee) :
-      (p ? '첫 목적지 · '+s.contract.from.label : '운전석까지 '+meters+' m');
+      (p ? (s.loaded?'배송지 · '+s.contract.to.label:'상차지 · '+s.contract.from.label) : '운전석까지 '+meters+' m');
     if(lastTitle!==heading){title.textContent=heading;lastTitle=heading;}
     if(lastTag!==status){tag.textContent=status;lastTag=status;}
     if(lastDetail!==text){detail.textContent=text;lastDetail=text;}
@@ -293,7 +324,7 @@ export function freeDrive(root,port,record,saveRecord) {
       action.classList.toggle('secondary',p==='트럭에서 내리기');
       hint.textContent=s.transfer ? '' : !s.driving ?
         'WASD 이동　 Shift 달리기　 드래그로 시점 변경' :
-        'WASD 운전　 Space 정지　 F 하차　 C 시점　 M 지도';
+        'WASD 운전　 Space 정지　 F 하차　 C 시점　 M 배차';
     }
     const kph=Math.round(Math.abs(truck.speed)*3.6);
     if(digits!==kph){
@@ -303,11 +334,14 @@ export function freeDrive(root,port,record,saveRecord) {
       speed.style.setProperty('--gas',Math.min(100,kph*100/85)+'%');
     }
     if(s.now>=receiptUntil)receipt.classList.remove('visible');
-    if(goal!==currentGoal || s.now-mapTime>.085 || mapTime<0){
+    if(goal.label!==currentGoal || s.now-mapTime>.085 || mapTime<0){
       mapTime=s.now;
-      currentGoal=goal;
+      currentGoal=goal.label;
       route=sim.route();
-      const data={player:s.driving?truck:person,truck,points:s.points,target:goal,route,expanded:mapOpen};
+      const target=mapOpen ? (s.loaded?s.contract.to:s.contract.from) : goal;
+      const data={player:s.driving?truck:person,truck,points:s.points,target,
+        route:mapOpen?routeTo(truck,target):route,expanded:mapOpen,
+        freight:mapOpen && !s.loaded?routeTo(s.contract.from,s.contract.to):[]};
       if(engine || mapOpen)drawMap(mapCanvas,data);
       if(!engine)drawMap(flatMap,data);
     }
@@ -357,6 +391,7 @@ export function freeDrive(root,port,record,saveRecord) {
       if(mapTime<0)updateHud();
       return;
     }
+    engine?.budget(dt);
     const input=controls();
     sim.step(input,dt);
     if(s.driving)audio.motor(truck.speed,input.throttle);
@@ -367,9 +402,11 @@ export function freeDrive(root,port,record,saveRecord) {
   }
   const resize=new ResizeObserver(()=>{mapTime=lastDraw=-1;});
   resize.observe(root);
+  resize.observe(map);
   tick(0);
   return {
     key,clock(){},tick,
+    closeMap(){if(!mapOpen)return false;toggleMap(false);return true;},
     cancelDrag(){if(mapOpen)toggleMap(false);stopInput();},
     destroy(){
       controller.abort();resize.disconnect();stopInput();engine?.destroy();
