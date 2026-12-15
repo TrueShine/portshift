@@ -11,6 +11,12 @@ const phrases = {
     [[0,79],[2,76],[4,74],[5,72]],
     [[0,71],[2,74],[4,67],[7,74]]
   ],
+  drive: [
+    [[1,73],[4,76],[6,78]], [[0,76],[3,71],[6,68]],
+    [[1,66],[3,69],[6,73]], [[0,71],[4,68]],
+    [[0,76],[3,78],[5,80]], [[1,76],[4,73],[7,69]],
+    [[0,66],[2,69],[4,73],[7,71]], [[1,68],[4,66],[6,68]],
+  ],
   pack: [
     [[1,72],[3,69],[6,67]],
     [[0,64],[4,67],[7,71]],
@@ -46,7 +52,11 @@ const progression = [
   [41,53,57,60,64],[40,52,55,59,62],[38,53,57,60,64],[33,52,55,60,64],
   [38,50,53,57,60],[40,52,55,59,62],[41,53,57,60,64],[43,53,55,59,62]
 ];
-const tempo = {menu:102,pack:90,crane:118,yard:106,result:96};
+const coast = [
+  [45,57,61,64,68],[44,56,59,64,68],[42,54,57,61,64],[40,56,59,62,66],
+  [45,57,61,64,68],[49,56,59,61,64],[42,54,57,61,64],[40,56,59,62,66]
+];
+const tempo = {drive:100,menu:102,pack:90,crane:118,yard:106,result:96};
 const hz = pitch => 440*2**((pitch-69)/12);
 
 export function ensemble(ctx, output, drum) {
@@ -87,7 +97,8 @@ export function ensemble(ctx, output, drum) {
     const speed=30/tempo[scene];
     const bar=Math.floor(step/8)%8, slot=step%8;
     const variation=step%128>=64;
-    const [bass,...chord]=progression[bar];
+    const harmony = scene==='drive' ? coast : progression;
+    const [bass,...chord]=harmony[bar];
     const chill=scene==='pack'||scene==='result';
     const bright=scene==='crane';
     const swing=t+(slot%2===1 ? speed*(bright ? .03 : .10) : 0);
@@ -97,8 +108,12 @@ export function ensemble(ctx, output, drum) {
       chord.forEach((p,i) => note('keys',p,swing+i*.009,duration,slot===0 ? .065 : .04,-.35+i*.11));
     }
     if (slot===0 || slot===4 || (slot===7 && (bright || bar%2))) {
-      const root = slot===7 ? progression[(bar+1)%8][0]+7 : bass + (slot===4 && !chill ? 7 : 0);
+      const root = slot===7 ? harmony[(bar+1)%8][0]+7 : bass + (slot===4 && !chill ? 7 : 0);
       note('bass',root,swing,speed*(slot===7?1.2:3.7),.175);
+    }
+    if (scene==='drive' && (slot===1 || slot===5)) {
+      note('keys',chord[1]+12,swing,speed*.85,.065,.38);
+      note('keys',chord[3]+12,swing+.012,speed*.9,.045,.30);
     }
     const lead = phrase[bar].find(([at])=>at===slot);
     if (lead && !(variation && (bar===1||bar===3||bar===6))) {

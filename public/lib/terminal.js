@@ -53,6 +53,14 @@ export function sortYard(root,port,seed,finish) {
   const controls=root.querySelector('.sort-actions');
   const undo=controls.querySelector('[data-sort=undo]');
   const help=controls.querySelector('[data-sort=hint]');
+  const leaders = buttons.map(button => {
+    const line = document.createElement('i');
+    line.setAttribute('aria-hidden','true');
+    line.style.cssText='position:absolute;pointer-events:none;height:2px;background:white;box-shadow:0 1px 2px #092e52;transform-origin:left center;';
+    line.hidden=true;
+    button.before(line);
+    return line;
+  });
   let engine, parts;
 
   function initGraphics() {
@@ -64,6 +72,7 @@ export function sortYard(root,port,seed,finish) {
       engine = null;
     }
     field.classList.toggle('flat',!engine);
+    if (!engine) leaders.forEach(line=>{line.hidden=true;});
     controls.querySelector('[data-sort=camera]').hidden = !engine;
     dirty = true;
   }
@@ -211,20 +220,53 @@ export function sortYard(root,port,seed,finish) {
     if (!engine || !canvas.clientWidth || !canvas.clientHeight) return;
     engine.lens(camera.angle,camera.elevation,camera.zoom);
     engine.draw(scene(),now,tones[index]);
-    buttons.forEach((el,i) => {
-      const [x,z]=slot(i);
-      const count=stacks[i].length;
-      const p=engine.project([x+(count ? -1.07 : 0),pad+tall*count,z]);
-      el.style.left=p.x+'px';
-      el.style.top=p.y+'px';
-    });
+    if (dirty) positionButtons();
     dirty = false;
     lastDraw=now;
   }
 
+  function positionButtons() {
+    const gap=buttons[0].offsetWidth+4, edge=gap/2;
+    const placed=[];
+    const order=buttons.map((_,i)=>i).sort((a,b)=>stacks[b].length-stacks[a].length);
+    for (const i of order) {
+      const [x,z]=slot(i), count=stacks[i].length, y=pad+tall*count;
+      const anchor=engine.project([x+(count ? -1.07 : 0),y,z]);
+      const clear=p=>p.x>=edge && p.x<=canvas.clientWidth-edge && p.y>=edge &&
+        p.y<=canvas.clientHeight-edge && placed.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>=gap);
+      // Try the exposed parts of this roof or empty bay before floating a label.
+      const points=[anchor,...[-1.45,0,1.45].flatMap(dx=>
+        [-.66,0,.66].map(dz=>engine.project([x+dx,y,z+dz])))];
+      let p=points.find(q=>clear(q) && pickBay(q.x,q.y)===i);
+      const line=leaders[i];
+      line.hidden=!!p;
+      if (!p) {
+        // A stack can completely hide a bay. Lead its number out above the stacks.
+        for(let level=1;!p && level<=10;level++) {
+          for (const lateral of [0,-.7,.7,-1.4,1.4]) {
+            const q={x:limit(anchor.x+lateral*gap,edge,canvas.clientWidth-edge),
+              y:limit(anchor.y-level*gap*.66,edge,canvas.clientHeight-edge)};
+            if(clear(q) && pickBay(q.x,q.y)===null) {p=q;break;}
+          }
+        }
+        p ??= points.find(clear) ?? anchor;
+        line.style.left=anchor.x+'px';
+        line.style.top=anchor.y+'px';
+        line.style.width=Math.hypot(p.x-anchor.x,p.y-anchor.y)+'px';
+        line.style.transform='rotate('+Math.atan2(p.y-anchor.y,p.x-anchor.x)+'rad)';
+      }
+      placed.push(p);
+      buttons[i].style.left=p.x+'px';
+      buttons[i].style.top=p.y+'px';
+    }
+  }
+
   function pick(e) {
     const r=canvas.getBoundingClientRect();
-    const x=e.clientX-r.left,y=e.clientY-r.top;
+    return pickBay(e.clientX-r.left,e.clientY-r.top);
+  }
+
+  function pickBay(x,y) {
     let dist=Infinity, best=null;
     stacks.forEach((stack,i)=>{
       const [cx,cz]=slot(i);
@@ -285,6 +327,7 @@ export function sortYard(root,port,seed,finish) {
     if (!field.isConnected) return;
     engine=null;
     field.classList.add('flat');
+    leaders.forEach(line=>{line.hidden=true;});
     controls.querySelector('[data-sort=camera]').hidden=true;
     stats();
   });

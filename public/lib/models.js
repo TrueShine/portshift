@@ -10,7 +10,7 @@ export const slot = i => [(i % 3 - 1)*4.55, i < 3 ? -1.97 : 1.97];
 export const tall = 1.24;
 export const palette = [0xf54e28,0x1678db,0x16b994,0xffb31b,0x9653d9];
 
-class Shape {
+export class Shape {
   data = [];
   quad(a,b,c,d,n,color) {
     const tint = rgb(color);

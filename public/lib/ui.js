@@ -1,4 +1,6 @@
 const paths = {
+  truck: '<path d="M2 17V5h12v12M2 17h2m5 0h6M14 9h5l3 4v4h-2M17 9v4h5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  camera: '<path d="M4 6h4l2-3h4l2 3h4q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/>',
   yard: '<path d="M12 2 2 7.6 12 13l10-5.4zM2 12l10 5.6L22 12M2 16.5 12 22l10-5.5"/>',
   play: '<path d="M5 4.6Q5 1.9 7.4 3.2L21 11q1.8 1 0 2L7.4 20.8Q5 22.1 5 19.4Z" fill="currentColor" stroke="none"/>',
   left: '<path d="m15.5 5-7 7 7 7"/>',

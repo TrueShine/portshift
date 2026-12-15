@@ -4,12 +4,13 @@ import { ports, portAt, levels, modeLabels, modeId, code, bestOf, rating } from 
 import { loadCargo } from './lib/load.js';
 import { operateCrane } from './lib/yard.js';
 import { sortYard } from './lib/terminal.js';
+import { freeDrive } from './lib/drive.js';
 
 const app = document.getElementById('app');
 const harbor = document.querySelector('#harbor');
 const modal = document.querySelector('dialog');
 const storageKey = 'portshift-progress-v1';
-const save = { port: 'pus', sound: true, music: true, volume: {sound:75, music:75}, records: {} };
+const save = { port: 'pus', sound: true, music: true, volume: {sound:75, music:75}, records: {}, freight: {} };
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
   if (ports.some(p => p.id === saved.port)) save.port = saved.port;
@@ -22,6 +23,12 @@ try {
   for (const [id, record] of Object.entries(saved.records || {})) {
     if (Number.isInteger(record?.score) && record.score > 0 && record.score <= 1000 &&
         Number.isInteger(record.seconds) && record.seconds >= 0) save.records[id] = record;
+  }
+  for (const p of ports) {
+    const r = saved.freight?.[p.id];
+    if (Number.isSafeInteger(r?.runs) && r.runs >= 0 && Number.isSafeInteger(r.won) && r.won >= 0) {
+      save.freight[p.id] = {runs:r.runs,won:r.won};
+    }
   }
 } catch { /* Private browsing still supports play in memory. */ }
 
@@ -113,8 +120,11 @@ function menu() {
       <h1><img src="art/wordmark.svg" alt="PORT SHIFT" width="470" height="251"></h1>
       <div class="subtitle"><i></i>항만 물류 시뮬레이션<i></i></div>
       <div class="launch">
-        <button data-act="shift" class="gold start">${icon('play')}<span>게임 시작</span></button>
-        <button data-act="yard" class="blue sort-launch">${icon('yard')}3D 야적장</button>
+        <button data-act="drive" class="gold start">${icon('truck')}<span>트럭 자유 주행</span></button>
+        <div class="shortcuts jobs">
+          <button data-act="shift" class="blue">${icon('play')}항구 미션</button>
+          <button data-act="yard" class="blue sort-launch">${icon('yard')}3D 야적장</button>
+        </div>
         <div class="practice">연습 모드</div>
         <div class="shortcuts">
           <button class="blue" data-act="pack">${icon('pack')}화물 적재</button>
@@ -142,6 +152,7 @@ function updateMusicButton() {
 }
 
 function dialog(kind, title, content, cls = '') {
+  if (stage === 'drive') active?.cancelDrag?.();
   overlay = kind;
   modal.className = cls;
   modal.innerHTML = `<header class="modal-head"><h2 id="modal-title">${title}</h2>${round('close', '닫기')}</header>${content}`;
@@ -193,18 +204,32 @@ function settings() {
 }
 
 function records() {
-  dialog('records', '나의 기록', `<div class="record-tabs">${Object.entries(modeLabels).map(([key, label]) =>
+  const freight = recordMode === 'drive';
+  dialog('records', '나의 기록', `<div class="record-tabs">${Object.entries({drive:'자유 주행',...modeLabels}).map(([key, label]) =>
     `<button data-act="tab" aria-pressed="${key === recordMode}" data-mode="${key}">${label}</button>`).join('')}</div>
     <div class="records">${ports.map(p => {
       const record = save.records[modeId(p, recordMode)];
+      const haul = save.freight[p.id];
       return `<div><img src="art/${p.id}.webp" alt=""><b>${p.name}</b>
-        ${record ? `${stars(rating(record.score))}<strong>${record.score}점 <small>${clockText(record.seconds)}</small></strong>` : '<span>기록 없음</span>'}
+        ${freight && haul ? `<strong>₩${haul.won.toLocaleString('ko-KR')} <small>${haul.runs}건</small></strong>` :
+          record ? `${stars(rating(record.score))}<strong>${record.score}점 <small>${clockText(record.seconds)}</small></strong>` : '<span>기록 없음</span>'}
         </div>`;
     }).join('')}</div>
-    <p class="note">최고 점수가 같으면 더 짧은 작업 시간을 기록해요.</p>`, 'records-dialog');
+    <p class="note">${freight?'항구별로 완료한 운송과 누적 운송료입니다.':'최고 점수가 같으면 더 짧은 작업 시간을 기록해요.'}</p>`, 'records-dialog');
 }
 
 function help() {
+  const driveHelp = `<section><div>${icon('truck')}</div><div><h3>트럭 자유 주행</h3>
+    <p>운전석 옆에서 탑승하고 노란 화살표를 따라가세요. 부두에서 컨테이너를 싣고 민트색 도착 지점에서 배송하면 운송료를 받아요.</p>
+    <small>WASD 또는 방향키로 이동 · E 탑승과 상하차 · F 내리기 · Space 정지</small></div></section>`;
+  if (stage === 'drive') {
+    dialog('help','자유 주행 방법',`<div class="how">${driveHelp}
+      <section><div>${icon('pin')}</div><div><h3>항구 탐색</h3><p>미니맵을 누르면 전체 지도가 열립니다. 화면을 드래그해 주위를 둘러보세요. 길이 막히면 회전 화살표로 가까운 도로에 복귀하세요.</p>
+      <small>M 지도 · C 시점 · H 경적 · R 도로 복귀 · Shift 달리기</small></div></section>
+      <p class="note">목표 구역에 도착하면 정차를 도와드려요. 상차 후 부딪히지 않고 배송하면 10,000원 보너스가 붙습니다.</p></div>
+      <button class="gold" data-act="close">확인</button>`,'help-dialog');
+    return;
+  }
   const yardHelp = `<section><div>${icon('yard')}</div><div><h3>3D 야적장</h3>
     <p>컨테이너나 구역 번호를 눌러 맨 위 화물을 고르세요. 민트색으로 표시된 빈자리나 같은 색 위에 옮길 수 있어요. 같은 색을 목표 높이까지 모으면 완성입니다.</p>
     <small>드래그로 회전 · 휠로 확대 · 숫자 1~6으로 선택 · H로 힌트</small></div></section>`;
@@ -213,7 +238,8 @@ function help() {
     return;
   }
   dialog('help', '게임 방법', `<div class="how">
-    <p>시작 화면에서 항구를 선택하세요. <b>게임 시작</b>을 누르면 두 작업을 이어서 진행합니다.</p>
+    ${stage==='menu'?driveHelp:''}
+    <p>시작 화면에서 항구를 선택하세요. <b>항구 미션</b>을 누르면 두 작업을 이어서 진행합니다.</p>
     <section><div>${icon('pack')}</div><div><h3>01 &nbsp;화물 적재</h3>
     <p>화물을 끌어 빈칸에 놓거나, 화물을 선택하고 놓을 칸을 누르세요. 회전 버튼으로 방향을 바꿔 빈틈없이 채우세요.</p>
     <small>회전 R · 되돌리기 Ctrl + Z · 힌트 H</small></div></section>
@@ -228,10 +254,10 @@ function help() {
 function pause() {
   if (!active || active.done) return;
   active.cancelDrag?.();
-  dialog('pause','일시 정지',`<p class="note">${port.name} · ${modeLabels[stage]}</p>
+  dialog('pause','일시 정지',`<p class="note">${port.name} · ${stage==='drive'?'자유 주행':modeLabels[stage]}</p>
     <div class="pause-list">
       <button class="gold" data-act="resume">${icon('play')}계속하기</button>
-      <button class="blue" data-act="restart">${icon('rotate')}현재 작업 다시 하기</button>
+      <button class="blue" data-act="restart">${icon('rotate')}${stage==='drive'?'부두에서 다시 시작':'현재 작업 다시 하기'}</button>
       <button class="blue" data-act="settings">${icon('settings')}설정</button>
       <button class="blue" data-act="menu">${icon('home')}첫 화면으로</button>
     </div>`);
@@ -245,6 +271,14 @@ function start(mode, repeat = false) {
 
 function task(type) {
   resetScreen(type);
+  if (type === 'drive') {
+    app.innerHTML='<section id="drive"></section>';
+    active=freeDrive(app.firstElementChild,port,save.freight[port.id] || {runs:0,won:0},record=>{
+      save.freight[port.id]=record;
+      persist();
+    });
+    return;
+  }
   const linked = mission.mode === 'shift';
   const isPack = type === 'pack';
   app.innerHTML = `<section class="work">
@@ -359,7 +393,7 @@ const actions = {
       else await document.documentElement.requestFullscreen();
     } catch { toast('전체 화면으로 전환할 수 없어요.'); }
   },
-  shift: () => start('shift'), crane: () => start('crane'), pack: () => start('pack'), yard: () => start('yard'),
+  drive: () => start('drive'), shift: () => start('shift'), crane: () => start('crane'), pack: () => start('pack'), yard: () => start('yard'),
   continue: () => task('crane'), retry: () => task('crane'), restart: () => task(stage),
   onward() {
     changePort(portAt(ports.indexOf(port) + 1));
@@ -464,5 +498,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-menu();
+if (location.hash === '#drive') start('drive');
+else menu();
 requestAnimationFrame(frame);

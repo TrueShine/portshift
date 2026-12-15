@@ -1,0 +1,315 @@
+import { Shape, palette } from './models.js';
+import { scenery } from './drive-scenery.js';
+import { fleet, wheelOffsets, cargoOffset, joints } from './drive-fleet.js';
+import { bounds, roadsX, roadsZ } from './drive-map.js';
+
+const quarter=Math.PI/2;
+const routeGold=[3,2.81,2.18];
+const mint=[2.33,3,2.79];
+const white=0xfaf3d6, yellow=0xffbd34, metal=0x253d57;
+const unit=[1,1,1];
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const ease=n=>{const t=Math.max(0,Math.min(n,1));return t*t*(3-2*t);};
+
+export const berths=[
+  {x:-136,z:53,label:'1부두'},
+  {x:-136,z:-26,label:'2부두'},
+  {x:-136,z:157,label:'3부두'}
+];
+export const warehouses=[
+  {x:-136,z:-131,label:'냉장 창고'},
+  {x:65,z:-130,label:'수출 창고'},
+  {x:170,z:74,label:'유통 센터'},
+  {x:16,z:130,label:'화물 터미널'},
+  {x:117,z:-76,label:'부품 창고'},
+  {x:-38,z:76,label:'보세 창고'}
+];
+
+function roadMesh() {
+  const g=new Shape();
+  const {left,right,top,bottom}=bounds;
+  g.block((left+right)*.5,-3,0,right-left,2.975,bottom-top,0x647581);
+  g.tile((left+right)*.5,-.021,0,right-left,bottom-top,[-3,0,0]);
+  g.tile(0,-1.42,0,1800,1800,[-1,0,0]);
+  for(const x of [left+.21,right-.21]) {
+    g.block(x,0,0,.45,.37,bottom-top,metal);
+    for(let z=top+1;z<bottom;z+=4)g.block(x,.015,z,.46,.375,2,yellow);
+  }
+  for(const z of [top+.21,bottom-.21]){
+    g.block((left+right)*.5,0,z,right-left,.37,.45,metal);
+    for(let x=left+1;x<right;x+=4)g.block(x,.015,z,2,.375,.46,yellow);
+  }
+  for(const vertical of [true,false]){
+    const along=vertical ? roadsZ : roadsX;
+    for(const axis of (vertical ? roadsX : roadsZ)) {
+      function strip(side,start,width,length,color,y=.025) {
+        if(vertical)g.tile(axis+side,y,start,width,length,color);
+        else g.tile(start,y,axis+side,length,width,color);
+      }
+      strip(0,(along[0]+along.at(-1))/2,17,along.at(-1)-along[0]+17,[-2,0,0],vertical ? 0 : .003);
+      for(let i=1;i<along.length;i++){
+        const a=along[i-1]+9.3,b=along[i]-9.3;
+        for(const sign of [-1,1]) {
+          strip(sign*7.8,(a+b)*.5,.16,b-a,white);
+          strip(sign*.14,(a+b)*.5,.105,b-a,yellow);
+          const stop=sign>0 ? a+4 : b-4;
+          strip(sign*3.92,stop,7.4,.34,white);
+          for(let t=a+7;t<b-6;t+=7)strip(sign*4.1,t,.105,3.35,white);
+        }
+        if((i+Math.abs(axis))%2===0){
+          for(let j=-9;j<=9;j++)strip(j*.78,a+1.5,.45,2.8,white);
+        }
+      }
+    }
+  }
+  // Painted rail tracks at the ship-to-shore cranes.
+  for(const x of [-146,-126]) {
+    g.tile(x,.001,0,.32,409,0x576575);
+    g.tile(x,.018,0,.125,409,0xa3b0b6);
+  }
+  for(const p of [...berths,...warehouses]) {
+    for(const s of [-1,1])for(const t of [-1,1]) {
+      g.tile(p.x+s*5,.047,p.z+t*6,.205,4.4,yellow);
+      g.tile(p.x+s*3.9,.048,p.z+t*8.1,2.45,.22,yellow);
+    }
+  }
+  return g;
+}
+
+function skyline(index) {
+  const g=new Shape();
+  let seed=712+index*912;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const facades=[0x4a8cb2,0x5c87a7,0xd8d4c2,0x779bad,0x8ebad0,0x407591];
+  for(let i=0;i<75;i++){
+    const theta=2*Math.PI*i/75;
+    const r=350+rand()*100;
+    const x=27+r*Math.cos(theta),z=r*Math.sin(theta);
+    const h=8+rand()**2*96*(index===1 ? .38 : 1);
+    const w=13+rand()*18,d=13+rand()*19;
+    g.block(x,-3,z,w,h,d,facades[~~(rand()*facades.length)]);
+    for(let y=4;y<h-4;y+=5)g.block(x,y,z,w+.25,1.55,d+.25,0x497497);
+    g.block(x,h-3,z,w*.67,2+rand()*6,d*.72,0x7998ad);
+  }
+  // Jagged layered mountains on the far shore.
+  for(let k=0;k<2;k++){
+    const ridge=[];
+    for(let i=0;i<96;i++){
+      const theta=i*Math.PI/48;
+      const r=465+k*80+rand()*23;
+      const h=(index===0?116:62)*(1+Math.sin(theta*6+index)*.39+rand()*.44);
+      ridge.push([r*Math.cos(theta),h,r*Math.sin(theta)]);
+    }
+    for(let i=0;i<96;i++){
+      const a=ridge[i],b=ridge[(i+1)%96];
+      g.quad([a[0]*.59,-5,a[2]*.59],[b[0]*.59,-5,b[2]*.59],b,a,[0,1,0],k?0x425c8d:0x245764);
+    }
+  }
+  return g;
+}
+
+function lowDetailBox(color) {
+  const g=new Shape();
+  g.block(0,0,0,2.44,2.53,6.08,color);
+  for(const s of [-1,1])g.block(s*1.22,1.68,.83,.03,.25,1.9,white);
+  return g;
+}
+
+function spreader() {
+  const g=new Shape();
+  g.block(0,0,0,2.6,.24,6.13,metal);
+  g.block(0,.24,0,2.42,.26,5.75,yellow);
+  for(const s of [-1,1])for(const t of [-1,1]){
+    g.block(s,0,t*2.69,.52,.67,.6,0xe37824);
+  }
+  return g;
+}
+
+function destination(active) {
+  const g=new Shape();
+  const color=active?mint:routeGold;
+  for(let i=0;i<48;i++){
+    const a=i*Math.PI/24,b=(i+.84)*Math.PI/24;
+    const at=(t,r)=>[r*Math.cos(t),0,r*Math.sin(t)];
+    g.quad(at(a,7),at(b,7),at(b,7.38),at(a,7.38),[0,1,0],color);
+    if(i%6===0)g.block(7.17*Math.cos(a),0,7.17*Math.sin(a),.17,.65,.17,color);
+  }
+  return g;
+}
+
+function chevron() {
+  const g=new Shape();
+  for(const s of [-1,1]){
+    g.quad([0,0,-.84],[s*1.26,0,.26],[s*1.26,0,.9],[0,0,-.16],[0,1,0],routeGold);
+  }
+  return g;
+}
+
+function trussCord() {
+  const g=new Shape();
+  for(const s of [-1,1])for(const t of [-1,1])g.block(s,0,t*2.69,.057,1,.057,metal);
+  return g;
+}
+
+function populate(index) {
+  const props=[],obstacles=[],boxes=[];
+  const add=(kind,x,z,yaw=0,w=0,d=0,h=10,scale=unit,dye=unit)=>{
+    props.push({kind,x,z,yaw,scale,dye});
+    if(w) obstacles.push({x,z,w,d,h});
+  };
+  const {left,right,top,bottom}=bounds;
+  for(const x of [left,right])obstacles.push({x,z:0,w:.96,d:434,h:.4});
+  for(const z of [top,bottom])obstacles.push({x:27,z,w:361,d:.96,h:.4});
+  for(const spot of berths) {
+    add('gantry',spot.x,spot.z);
+    for(const dx of [-10,10])for(const dz of [-7,7])obstacles.push({x:spot.x+dx,z:spot.z+dz,w:2.95,d:3.89,h:23});
+  }
+  function stack(x,z,r,count,n){
+    const cross=r===quarter;
+    obstacles.push({x,z,w:cross?6.1:2.46,d:cross?2.46:6.1,h:count*2.55});
+    for(let i=0;i<count;i++)boxes.push({x,z,y:2.55*i,r,c:(n+3*i+index)%5});
+  }
+  function yard(x,z,n,w=7,d=4) {
+    for(let col=0;col<w;col++)for(let row=0;row<d;row++){
+      const cx=x+3.12*(col-(w-1)*.5),cz=z+6.44*(row-(d-1)*.5);
+      const k=n+col*13+row*37;
+      stack(cx,cz,0,1+((k*23+n*7+index*31)%3),k);
+    }
+  }
+  const warehouse=(x,z,yaw=0)=>add('warehouse',x,z,yaw,yaw%Math.PI?26:42,yaw%Math.PI?42:26,11);
+  const office=(x,z,yaw=0)=>add('depot',x,z,yaw,yaw%Math.PI?18:26,yaw%Math.PI?26:18,9);
+  warehouse(-105,-131,quarter);
+  yard(-65,-131,9);
+  yard(-106,-44,18,7,4);yard(-69,-44,4,8,4);
+  yard(-106,-5,3,8,3);yard(-67,-5,14,6,3);
+  yard(-105,58,15);yard(-70,58,1,5,4);
+  yard(-107,98,6,6,4);yard(-69,98,7,7,4);
+  yard(-101,163,7,10,3);add('tower',-62,164,0,11,11,28);
+  warehouse(32,-130,-quarter);office(-11,-146,quarter);
+  yard(-4,-105,5,8,3);
+  warehouse(11,-43);office(10,1,Math.PI);
+  warehouse(-4,76,quarter);yard(37,77,16,7,6);
+  warehouse(16,166,Math.PI);
+  warehouse(116,-121);
+  yard(119,-32,15,13,5);
+  add('tower',93,-3,0,11,11,28);office(139,-4,0);
+  warehouse(136,74,-quarter);office(89,91,-quarter);
+  office(117,166,Math.PI);
+  for(const x of [-104,-20,51,122,177])office(x,-201,0);
+  for(const z of [-150,-88,-24,69,146]) {
+    add('tower',194,z,0,10,10,28);
+    for(let j=0;j<4;j++)stack(191,z+11+j*3.1,quarter,(j%2)+1,12+j);
+  }
+  // Lane margins stay clear for tight turns and recovery.
+  for(const x of roadsX)for(const z of [-160,-95,-54,1,39,110,181]) {
+    add('lamp',x+11.6,z,Math.PI,.5,.5,8);
+  }
+  for(const z of roadsZ)for(const x of [-119,-55,-22,48,82,154]) {
+    add('barrier',x,z+10,0,2.5,.58,.9);
+  }
+  for(const x of [-25,52,78,157,182])for(let z=-166;z<195;z+=14){
+    if(roadsZ.some(v=>Math.abs(z-v)<13))continue;
+    if(obstacles.some(o=>Math.abs(o.x-x)<o.w/2+3 && Math.abs(o.z-z)<o.d/2+3))continue;
+    add('tree',x,z,0,.58,.58,6,[1,.89+Math.abs(z%4)*.1,1]);
+  }
+  return {props,obstacles,boxes};
+}
+
+export function streetPlan(index) {
+  return populate(index);
+}
+
+function localOffset(p,offset) {
+  const [x,y,z]=offset;
+  const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+  return [p.x+x*c-z*s,y,p.z+x*s+z*c];
+}
+
+export function harborWorld(renderer,index,plan) {
+  const {mesh,put}=renderer;
+  const prop=scenery(mesh,index);
+  const trucks=fleet(mesh);
+  const ground=mesh(roadMesh().data,false);
+  const city=mesh(skyline(index).data,false);
+  const simple=palette.map(c=>mesh(lowDetailBox(c).data));
+  const hook=mesh(spreader().data);
+  const wires=mesh(trussCord().data);
+  const rings=[mesh(destination(false).data,false),mesh(destination(true).data,false)];
+  const guide=mesh(chevron().data,false);
+  const lamp=new Shape();
+  for(const s of [-1,1])lamp.block(s*.94,.49,4.709,.41,.16,.01,[3,2.13,2.04]);
+  const brake=mesh(lamp.data,false);
+
+  function drawPlayer(person,phase,stride) {
+    const g=trucks.person;
+    const bounce=(1-Math.cos(phase*2))*.024*stride;
+    put(g.body,person.x,bounce,person.z,person.yaw);
+    for(const [id,joint] of Object.entries(joints)){
+      const [x,y,z]=localOffset(person,joint);
+      const arm=id.startsWith('arm');
+      const swing=(id.endsWith('L')?1:-1)*Math.sin(phase)*stride*(arm?-.47:.61);
+      put(g[id],x,y+bounce,z,person.yaw,swing);
+    }
+  }
+
+  function drawTruck(state) {
+    const {truck,spin,braking,loaded,contract,transfer}=state;
+    const {x,z,yaw}=truck;
+    put(trucks.truck,x,0,z,yaw);
+    for(const offset of wheelOffsets){
+      const [a,b,c]=localOffset(truck,offset);
+      put(trucks.wheel,a,b,c,yaw+(offset[2]<0 ? truck.steer*.43 : 0),-spin);
+    }
+    if(braking)put(brake,x,0,z,yaw);
+    const [cx,cy,cz]=localOffset(truck,cargoOffset);
+    if(transfer){
+      const progress=transfer.elapsed/transfer.duration;
+      const k=transfer.loading ? 1-ease(progress) : ease(progress);
+      const high=cy+k*10.2;
+      const drift=ease((k-.6)/.4)*(transfer.loading ? -10 : 4);
+      put(trucks.cargo[contract.color],cx+drift,high,cz,yaw);
+      if(transfer.loading) {
+        put(hook,cx+drift,high+2.57,cz,yaw);
+        put(wires,cx+drift,high+3.04,cz,yaw,0,[1,Math.max(.1,22.7-high-3.04),1]);
+      }
+    } else if(loaded)put(trucks.cargo[contract.color],cx,cy,cz,yaw);
+  }
+
+  return function render(state,eye,aim,fov,route) {
+    const {now,person,driving,phase,stride,truck,contract,loaded,traffic}=state;
+    renderer.camera(eye,aim,fov);
+    put(ground,0,0,0);
+    put(city,0,0,0);
+    put(prop.bridge,18,-1.42,-278);
+    put(prop.ship,-173,-1.4+Math.sin(now*.94)*.08,7,0);
+    put(prop.ship,240,-1.4,7+Math.sin(now*.021)*150,Math.PI);
+    for(const p of plan.props)put(prop[p.kind],p.x,0,p.z,p.yaw,0,p.scale,p.dye);
+    for(const b of plan.boxes) {
+      const near=(b.x-eye[0])**2+(b.z-eye[2])**2<47**2;
+      put(near?trucks.cargo[b.c]:simple[b.c],b.x,b.y,b.z,b.r);
+    }
+    for(const p of berths){
+      if(p===contract.from && state.transfer?.loading)continue;
+      const x=p.x-9.5, h=14+.5*Math.sin(now+p.z);
+      put(hook,x,h,p.z);put(wires,x,h+.35,p.z,0,[1,22.7-h-.35,1]);
+    }
+    for(const car of traffic)put(trucks.traffic[car.kind],car.x,0,car.z,car.yaw,0,unit,car.dye);
+    if(!driving)drawPlayer(person,phase,stride);
+    drawTruck(state);
+    const goal=loaded?contract.to:contract.from;
+    if(!state.transfer)put(rings[loaded?1:0],goal.x,.095,goal.z,now*.24);
+    // Leave short, unambiguous arrows along the next stretch of road.
+    if(driving && !state.transfer && distance(truck,goal)>12){
+      let length=0;
+      for(let i=1;i<route.length && length<80;i++){
+        const a=route[i-1],b=route[i],d=distance(a,b),yaw=Math.atan2(b.x-a.x,a.z-b.z);
+        for(let j=4;j<d-1 && length+j<80;j+=10) {
+          const x=a.x+(b.x-a.x)*j/d,z=a.z+(b.z-a.z)*j/d;
+          if(Math.hypot(x-truck.x,z-truck.z)>6 && Math.hypot(x-goal.x,z-goal.z)>8)put(guide,x,.087,z,yaw);
+        }
+        length+=d;
+      }
+    }
+    renderer.draw(now);
+  };
+}

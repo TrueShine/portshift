@@ -3,6 +3,7 @@ import { ensemble } from './music.js';
 // All audio is local. The AudioContext is created on the first trusted input.
 let ctx, music, effects, noise, beat;
 let soundLevel=0, musicLevel=0, sceneName='menu';
+let engine;
 let timer, step=0, nextBeat=0;
 const doc=globalThis.document;
 
@@ -36,6 +37,44 @@ function hiss(bus, hz, t, length, level, type='bandpass', sustain=.08) {
   filter.Q.value=.78;
   filter.connect(bus);
   playNode(source,filter,t,length,level,.003,sustain);
+}
+
+// One band-limited combustion oscillator carries the firing pulses. Shifts
+// lower its pitch while preserving the truck's overall increase in speed.
+function motor(speed, throttle=0) {
+  if (!ctx || speed === null || !soundLevel || doc?.hidden || sceneName!=='drive') {
+    if (engine) {
+      const {voice, filter, gain} = engine;
+      engine = undefined;
+      const t = ctx.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setTargetAtTime(.0001,t,.017);
+      voice.onended = () => { voice.disconnect(); filter.disconnect(); gain.disconnect(); };
+      voice.stop(t+.08);
+    }
+    return;
+  }
+  const t = ctx.currentTime;
+  if (!engine) {
+    const voice=ctx.createOscillator(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
+    const harmonics = new Float32Array([0,.47,1,.37,.64,.19,.25,.11,.15,.1,.07,.04]);
+    voice.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(harmonics.length), harmonics));
+    filter.type='lowpass';
+    filter.Q.value=.48;
+    gain.gain.value=.0001;
+    voice.connect(filter).connect(gain).connect(effects);
+    voice.start(t);
+    engine={voice,filter,gain,nextUpdate:t};
+  }
+  if(t<engine.nextUpdate) return;
+  engine.nextUpdate=t+.045;
+  const velocity=Math.min(24, Math.abs(speed));
+  const gear=velocity<6 ? 1 : velocity<13 ? 2 : velocity<20 ? 3 : 4;
+  const load=Math.min(1,Math.abs(throttle));
+  const firing=28 + velocity*3.7/(1+.52*(gear-1)) + 8*load;
+  engine.voice.frequency.setTargetAtTime(firing,t,.18);
+  engine.filter.frequency.setTargetAtTime(270+firing*2+load*240,t,.13);
+  engine.gain.gain.setTargetAtTime(.058+.032*load+.001*velocity,t,.08);
 }
 
 function percussion(voice,t,level) {
@@ -84,6 +123,34 @@ function play(cue) {
   if(!ctx || !soundLevel || doc?.hidden) return;
   const t=ctx.currentTime+.005;
   switch(cue) {
+    case 'horn':
+      for (const [start,length] of [[0,.20],[.25,.38]]) {
+        for(const [frequency,level] of [[311,.12],[392,.082]]) {
+          tone(effects,frequency*.968,t+start,length,level,frequency,'triangle',.028,.72);
+          tone(effects,frequency*2,t+start,length,.022,frequency*1.995,'sine',.02,.68);
+        }
+      }
+      break;
+    case 'door':
+      tone(effects,143,t,.18,.21,54);
+      hiss(effects,620,t,.13,.27,'lowpass');
+      tone(effects,653,t+.046,.08,.08,360,'triangle');
+      break;
+    case 'bump':
+      tone(effects,105,t,.23,.23,42);
+      hiss(effects,560,t,.19,.24,'lowpass');
+      break;
+    case 'cash':
+      chime([74,78,81,85],t,.095,.125);
+      break;
+    case 'step':
+      tone(effects,125+Math.random()*20,t,.085,.075,65);
+      hiss(effects,900+Math.random()*400,t+.018,.092,.095,'bandpass');
+      break;
+    case 'air':
+      hiss(effects,2200,t,.46,.16,'bandpass',.22);
+      hiss(effects,4100,t+.07,.32,.07,'highpass');
+      break;
     case 'click':
       tone(effects,730,t,.069,.115,390,'triangle');
       hiss(effects,3100,t,.057,.12);
@@ -153,6 +220,7 @@ function schedule() {
 function sync() {
   if(!ctx) return;
   const t=ctx.currentTime;
+  if(doc?.hidden || !soundLevel) motor(null);
   music.gain.setTargetAtTime(musicLevel,t,.022);
   effects.gain.setTargetAtTime(soundLevel,t,.01);
   if(doc?.hidden || (!musicLevel && !soundLevel)) {
@@ -198,7 +266,7 @@ function unlock() {
 }
 
 export const audio = {
-  unlock, play,
+  unlock, play, motor,
   setVolume(channel, percent) {
     const gain = percent / 100;
     if (channel === 'music') musicLevel = gain * .92;
@@ -207,6 +275,7 @@ export const audio = {
   },
   scene(name) {
     if(sceneName===name) return;
+    if(name!=='drive') motor(null);
     sceneName=name;
     step=0;
     if (ctx && musicLevel) schedule();
