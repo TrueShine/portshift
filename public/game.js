@@ -3,10 +3,11 @@ import { icon, round, stars, toast, clockText } from './lib/ui.js';
 import { ports, portAt, levels, modeLabels, modeId, code, bestOf, rating } from './lib/ports.js';
 import { loadCargo } from './lib/load.js';
 import { operateCrane } from './lib/yard.js';
+import { sortYard } from './lib/terminal.js';
 
-const app = document.querySelector('#app');
+const app = document.getElementById('app');
 const harbor = document.querySelector('#harbor');
-const modal = document.querySelector('#modal');
+const modal = document.querySelector('dialog');
 const storageKey = 'portshift-progress-v1';
 const save = { port: 'pus', sound: true, music: false, records: {} };
 try {
@@ -83,7 +84,7 @@ function resetScreen(name) {
   stage = name;
   document.body.dataset.scene = name;
   app.innerHTML = '';
-  audio.scene(name);
+  audio.scene(name === 'yard' ? 'crane' : name);
   app.focus({preventScroll:true});
   lastFrame = undefined;
 }
@@ -103,6 +104,7 @@ function menu() {
       <div class="subtitle"><i></i>항만 물류 시뮬레이션<i></i></div>
       <div class="launch">
         <button data-act="shift" class="gold start">${icon('play')}<span>게임 시작</span></button>
+        <button data-act="yard" class="blue sort-launch">${icon('yard')}3D 야적장</button>
         <div class="practice">연습 모드</div>
         <div class="shortcuts">
           <button class="blue" data-act="pack">${icon('pack')}화물 적재</button>
@@ -130,6 +132,7 @@ function dialog(kind, title, content, cls = '') {
 
 function dismiss() {
   modal.close();
+  modal.replaceChildren();
   overlay = '';
   lastFrame = undefined;
 }
@@ -175,6 +178,13 @@ function records() {
 }
 
 function help() {
+  const yardHelp = `<section><div>${icon('yard')}</div><div><h3>3D 야적장</h3>
+    <p>컨테이너나 구역 번호를 눌러 맨 위 화물을 고르세요. 민트색으로 표시된 빈자리나 같은 색 위에 옮길 수 있어요. 같은 색을 목표 높이까지 모으면 완성입니다.</p>
+    <small>드래그로 회전 · 휠로 확대 · 숫자 1~6으로 선택 · H로 힌트</small></div></section>`;
+  if (stage === 'yard') {
+    dialog('help','게임 방법',`<div class="how">${yardHelp}<p class="note">목표보다 한 번 더 옮길 때마다 35점, 힌트 한 번에 60점이 차감돼요. 되돌려도 이동 횟수는 유지됩니다.</p></div><button class="gold" data-act="close">확인</button>`,'help-dialog');
+    return;
+  }
   dialog('help', '게임 방법', `<div class="how">
     <p>시작 화면에서 항구를 선택하세요. <b>게임 시작</b>을 누르면 두 작업을 이어서 진행합니다.</p>
     <section><div>${icon('pack')}</div><div><h3>01 &nbsp;화물 적재</h3>
@@ -183,6 +193,7 @@ function help() {
     <section><div>${icon('crane')}</div><div><h3>02 &nbsp;컨테이너 쌓기</h3>
     <p>크레인이 노란 목표 칸 위에 올 때 화면을 누르세요. 중심에 가까울수록 높은 점수를 얻습니다. 세 번 놓치면 쌓기를 다시 시도할 수 있어요.</p>
     <small>내리기 Space · 일시 정지 Esc</small></div></section>
+    ${stage==='menu' ? yardHelp : ''}
     <p class="note">각 작업은 1,000점 만점입니다. 두 점수의 평균이 700점이면 별 2개, 900점이면 별 3개를 받아요.</p>
     </div><button class="gold" data-act="close">확인</button>`, 'help-dialog');
 }
@@ -202,7 +213,7 @@ function pause() {
 function start(mode, repeat = false) {
   const seed = repeat ? mission.seed : ports.indexOf(port) * 43 + seedCounter++;
   mission = { mode, seed, packed: null, packSeconds: 0 };
-  task(mode === 'crane' ? 'crane' : 'pack');
+  task(mode === 'shift' ? 'pack' : mode);
 }
 
 function task(type) {
@@ -215,14 +226,14 @@ function task(type) {
       <div class="location">${icon('pin')}<b>${port.name}</b><span>${code(port)}</span></div>
       <div class="steps">${linked ?
         `<span class="${isPack ? 'here' : 'finished'}">${isPack ? '01' : icon('check')} 화물 적재</span>${icon('right')}<span class="${!isPack ? 'here' : ''}">02 컨테이너 쌓기</span>`
-        : `<span class="here">연습 모드 · ${modeLabels[type]}</span>`}</div>
+        : `<span class="here">${type==='yard' ? '' : '연습 모드 · '}${modeLabels[type]}</span>`}</div>
       <div class="clock">${icon('time')}<time>00:00</time></div>
       ${round('help','게임 방법')}
     </header>
     <div id="task"></div>
   </section>`;
   const root = document.querySelector('#task');
-  const build = isPack ? loadCargo : operateCrane;
+  const build = {pack:loadCargo, crane:operateCrane, yard:sortYard}[type];
   const timer = document.querySelector('time');
   let elapsed = 0;
   active = build(root, port, mission.seed, (result) => {
@@ -307,7 +318,8 @@ const actions = {
   tab(button) {
     recordMode = button.dataset.mode;
     records();
-    modal.querySelector('[aria-pressed=true]').focus();
+    const tab = modal.querySelector('button[aria-pressed=true]');
+    if (tab instanceof HTMLButtonElement) tab.focus();
   },
   sound: () => toggleSetting('sound'),
   music: () => toggleSetting('music'),
@@ -317,7 +329,7 @@ const actions = {
       else await document.documentElement.requestFullscreen();
     } catch { toast('전체 화면으로 전환할 수 없어요.'); }
   },
-  shift: () => start('shift'), crane: () => start('crane'), pack: () => start('pack'),
+  shift: () => start('shift'), crane: () => start('crane'), pack: () => start('pack'), yard: () => start('yard'),
   continue: () => task('crane'), retry: () => task('crane'), restart: () => task(stage),
   onward() {
     changePort(portAt(ports.indexOf(port) + 1));
@@ -340,8 +352,9 @@ document.addEventListener('fullscreenchange', () => {
 });
 document.addEventListener('pointerdown', () => audio.unlock(), {capture:true});
 document.addEventListener('click', e => {
+  if (!(e.target instanceof Element)) return;
   const btn = e.target.closest('button[data-act]');
-  if (!btn || btn.disabled) return;
+  if (!(btn instanceof HTMLButtonElement) || btn.disabled) return;
   audio.unlock();
   const act = btn.dataset.act;
   if (actions[act]) {

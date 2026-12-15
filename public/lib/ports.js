@@ -9,7 +9,7 @@ export const ports = [
 ];
 
 export const levels = ['', '쉬움', '보통', '어려움'];
-export const modeLabels = {shift: '항구 미션', pack: '화물 적재', crane: '컨테이너 쌓기'};
+export const modeLabels = {shift: '항구 미션', yard: '3D 야적장', pack: '화물 적재', crane: '컨테이너 쌓기'};
 export const code = port => port.flag + port.id.toUpperCase();
 export const modeId = (port, mode) => port.id + '-' + mode;
 export const portAt = index => ports[(index + ports.length) % ports.length];

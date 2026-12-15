@@ -1,4 +1,5 @@
 const paths = {
+  yard: '<path d="M12 2 2 7.6 12 13l10-5.4zM2 12l10 5.6L22 12M2 16.5 12 22l10-5.5"/>',
   play: '<path d="M5 4.6Q5 1.9 7.4 3.2L21 11q1.8 1 0 2L7.4 20.8Q5 22.1 5 19.4Z" fill="currentColor" stroke="none"/>',
   left: '<path d="m15.5 5-7 7 7 7"/>',
   right: '<path d="m8.5 5 7 7-7 7"/>',
