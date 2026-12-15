@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>포트 시프트 · PORT SHIFT</title>
+  <meta name="theme-color" content="#092e52">
+  <meta name="description" content="부산에서 로테르담까지! 화물을 빈틈없이 채우고 크레인으로 컨테이너를 쌓는 항만 물류 게임.">
+  <meta property="og:title" content="포트 시프트 · PORT SHIFT">
+  <meta property="og:description" content="6개 항구에서 펼쳐지는 화물 적재 퍼즐과 크레인 챌린지">
+  <meta property="og:image" content="https://portshift.j1n.uk/art/pus.webp">
+  <meta property="og:url" content="https://portshift.j1n.uk/">
+  <link rel="icon" href="art/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/BlackHanSans-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="play.css">
+  <script type="module" src="game.js"></script>
+</head>
+<body>
+  <div id="harbor" aria-hidden="true"></div>
+  <main id="app" tabindex="-1"></main>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div id="message" role="status" aria-live="polite"></div>
+  <noscript>포트 시프트를 플레이하려면 자바스크립트를 켜 주세요.</noscript>
+</body>
+</html>

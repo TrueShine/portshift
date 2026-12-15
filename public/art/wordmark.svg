@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 251" role="img" aria-label="PORT SHIFT">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".58" stop-color="#fff"/><stop offset=".59" stop-color="#ebf6ff"/><stop offset="1" stop-color="#c2e2fa"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffec80"/><stop offset=".17" stop-color="#ffdb39"/><stop offset=".57" stop-color="#ffc729"/><stop offset=".58" stop-color="#ffb518"/><stop offset="1" stop-color="#ff9214"/>
+    </linearGradient>
+    <g id="port" fill-rule="evenodd">
+      <path d="M0 0H80L94 14V61L80 75H37V100H0ZM37 25V50H58V25Z"/>
+      <path d="M117 0H189L204 15V85L189 100H117L102 85V15ZM140 26V74H166V26Z"/>
+      <path d="M214 0H298L311 13V55L297 68L317 100H275L258 70H251V100H214ZM251 25V46H274V25Z"/>
+      <path d="M319 0H413V29H385V100H347V29H319Z"/>
+    </g>
+    <g id="shift">
+      <path d="M15 0H82L94 12V31H58V24H36V37L82 41L94 53V87L81 100H13L0 87V68H36V76H58V63L12 59L0 47V15Z"/>
+      <path d="M103 0H139V36H165V0H201V100H165V64H139V100H103Z"/>
+      <path d="M211 0H248V100H211Z"/>
+      <path d="M258 0H338V27H293V41H330V68H293V100H258Z"/>
+      <path d="M346 0H437V29H410V100H373V29H346Z"/>
+    </g>
+    <g id="type">
+      <use href="#port"/><use href="#shift" x="-13" y="109"/>
+    </g>
+  </defs>
+  <g transform="translate(49 11) skewX(-8)">
+    <g fill="#061f3d" stroke="#061f3d" stroke-linejoin="round" stroke-width="17">
+      <use href="#type" y="14"/><use href="#type" y="7"/><use href="#type"/>
+    </g>
+    <use href="#port" y="8" fill="#4286b7"/>
+    <use href="#shift" x="-13" y="117" fill="#bd4911"/>
+    <use href="#port" y="4" fill="#8fbfdd"/>
+    <use href="#shift" x="-13" y="113" fill="#e97a16"/>
+    <use href="#port" fill="url(#ice)"/>
+    <use href="#shift" x="-13" y="109" fill="url(#sun)"/>
+    <path d="M4 2H79M117 2H188M218 2H296M322 2H410" stroke="#fff" stroke-width="3"/>
+    <path d="M2 111H68M93 111H123M155 111H185M201 111H232M248 111H322M336 111H421" stroke="#fff3a0" stroke-width="3"/>
+  </g>
+</svg>

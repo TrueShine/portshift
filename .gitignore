@@ -1,0 +1,10 @@
+.DS_Store
+.cloudflare/
+.wrangler/
+.omx/
+node_modules/
+.env*
+.dev.vars*
+*.log
+coverage/
+test-results/
